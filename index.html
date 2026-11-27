@@ -4,8 +4,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="manifest" href="/manifest.webmanifest" />
-<meta name="theme-color" content="#131316" />
+<meta name="theme-color" content="#000000" />
 <link rel="apple-touch-icon" href="/boopa-icon-192.png" />
+<link rel="icon" type="image/svg+xml" href="/boopa-icon.svg" />
 <script>
   try {
     const savedTheme = localStorage.getItem("boopa-theme");
@@ -27,31 +28,37 @@
 <script src="config.js"></script>
 <style>
   :root{
-    --primary:#3730A3;
-    --primary-dark:#2A2482;
-    --primary-soft:#F1F0FA;
-    --accent:#131316;
-    --accent-ink:#FFFFFF;
-    --bg:#FBFBFC;
-    --surface:#FFFFFF;
-    --text:#131316;
-    --text-muted:#78767F;
-    --border:#E7E6EA;
-    --success:#1B9C63;
-    --success-soft:#E7F7EF;
-    --danger:#C0392B;
+    --primary:#FFFFFF;
+    --primary-dark:#E5E5E5;
+    --primary-soft:#1D1D1D;
+    --accent:#FFFFFF;
+    --accent-ink:#000000;
+    --bg:#000000;
+    --surface:#101010;
+    --text:#FFFFFF;
+    --text-muted:#A0A0A0;
+    --border:#2F2F2F;
+    --success:#A0A0A0;
+    --success-soft:#1D1D1D;
+    --danger:#C8C8C8;
     --radius-s:8px;
     --radius-m:12px;
     --radius-l:16px;
     --font-display:'Space Grotesk','Segoe UI',system-ui,sans-serif;
     --font-body:'Inter','Segoe UI',system-ui,sans-serif;
   }
+  :root[data-theme="light"]{
+    --primary:#111111;--primary-dark:#000000;--primary-soft:#F1F1F1;
+    --accent:#111111;--accent-ink:#FFFFFF;--bg:#FFFFFF;--surface:#FFFFFF;
+    --text:#111111;--text-muted:#737373;--border:#E5E5E5;
+    --success:#666666;--success-soft:#F1F1F1;--danger:#555555;
+  }
   :root:not([data-theme="light"]){
     @media (prefers-color-scheme: dark){
-      --bg:#111013;--surface:#19181C;--text:#F3F2F5;--text-muted:#9A98A2;--border:#2C2A30;--primary-soft:#221F3D;--accent:#F3F2F5;--accent-ink:#131316;
+      --bg:#000000;--surface:#101010;--text:#FFFFFF;--text-muted:#A0A0A0;--border:#2F2F2F;--primary:#FFFFFF;--primary-soft:#1D1D1D;--accent:#FFFFFF;--accent-ink:#000000;
     }
   }
-  :root[data-theme="dark"]{--bg:#111013;--surface:#19181C;--text:#F3F2F5;--text-muted:#9A98A2;--border:#2C2A30;--primary-soft:#221F3D;--accent:#F3F2F5;--accent-ink:#131316;}
+  :root[data-theme="dark"]{--bg:#000000;--surface:#101010;--text:#FFFFFF;--text-muted:#A0A0A0;--border:#2F2F2F;--primary:#FFFFFF;--primary-soft:#1D1D1D;--accent:#FFFFFF;--accent-ink:#000000;}
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;min-width:0;}
   body{background:var(--bg);color:var(--text);font-family:var(--font-body);-webkit-font-smoothing:antialiased;overflow-x:hidden;}
@@ -164,7 +171,7 @@
   .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-m);padding:17px;}
   .avatar{border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-weight:600;color:#fff;flex-shrink:0;overflow:hidden;}
   .avatar img{width:100%;height:100%;object-fit:cover;}
-  .verified-badge{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;background:#2563EB;color:#fff;font-size:11px;font-weight:700;vertical-align:middle;margin-left:5px;box-shadow:0 0 0 2px var(--surface);animation:badge-in .35s cubic-bezier(.2,.8,.2,1) both;}
+  .verified-badge{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;background:var(--text);color:var(--surface);font-size:11px;font-weight:700;vertical-align:middle;margin-left:5px;box-shadow:0 0 0 2px var(--surface);animation:badge-in .35s cubic-bezier(.2,.8,.2,1) both;}
   @keyframes badge-in{from{opacity:0;transform:scale(.65)}to{opacity:1;transform:scale(1)}}
   .verification-card{border:1px solid var(--border);border-radius:var(--radius-m);padding:18px;margin-top:20px;background:var(--surface);}
   .verification-card h3{display:flex;align-items:center;gap:7px;font-size:16px;}
@@ -357,6 +364,166 @@
     .student-banner-fallback span{width:72px;height:72px;font-size:27px;}
     .student-card-body{padding:12px 10px 10px;min-height:108px;}
     .student-name{font-size:14px;}
+  }
+
+  /* Monochrome Boopa visual system */
+  body{background:var(--bg);color:var(--text);}
+  ::selection{background:var(--text);color:var(--surface);}
+  .landing,.auth-shell,.app{background:var(--bg);color:var(--text);}
+  .landing::before,.landing::after,.landing-mid::before,.landing-box::before{display:none;}
+  .landing-nav,.auth-top,.app-top{border-bottom:1px solid var(--border);}
+  .landing-nav,.auth-top{padding:20px max(24px,calc((100vw - 1120px)/2));}
+  .landing-nav .wordmark,.auth-top .wordmark,.app-top .wordmark{font-size:19px;letter-spacing:-.04em;}
+  .mark{width:32px;height:32px;border-radius:9px;background:var(--text);color:var(--surface);}
+  .landing-mid{padding:5vh 24px;}
+  .landing-box{max-width:620px;padding:52px 30px 46px;animation:none;}
+  .landing-box h1{font-size:clamp(54px,9vw,88px);letter-spacing:-.065em;background:none;color:var(--text);}
+  .landing-box .tagline{font-size:18px;color:var(--text-muted);}
+  .landing-box .pitch{font-size:18px;line-height:1.6;color:var(--text-muted);max-width:43ch;}
+  .landing-lines{gap:10px 24px;}
+  .landing-lines span{font-size:13px;}
+  .landing-lines span::before{background:var(--text);}
+  .cta-primary,.submit-btn,.chat-send-round,.wa-btn{
+    background:var(--text);color:var(--surface);border:1px solid var(--text);
+    border-radius:999px;font-weight:700;box-shadow:none;
+  }
+  .cta-primary{min-height:48px;min-width:190px;padding:13px 28px;}
+  .submit-btn{min-height:46px;padding:12px 18px;}
+  .wa-btn{min-height:46px;padding:12px 18px;}
+  .cta-primary::after{display:none;}
+  .cta-primary:hover,.submit-btn:hover,.wa-btn:hover,.chat-send-round:hover{background:var(--text-muted);border-color:var(--text-muted);color:var(--surface);box-shadow:none;transform:translateY(-1px);}
+  .cta-primary:active,.submit-btn:active,.wa-btn:active,.chat-send-round:active{transform:scale(.98);}
+  .cta-primary:disabled,.submit-btn:disabled,.wa-btn:disabled,.chat-send-round:disabled{opacity:.55;}
+  .cta-secondary{color:var(--text);font-weight:600;}
+  .cta-secondary::after{background:var(--text);}
+  .auth-mid{padding-top:5vh;}
+  .auth-card{max-width:460px;padding:30px;border:1px solid var(--border);border-radius:18px;background:var(--surface);}
+  .auth-card h2{font-size:30px;letter-spacing:-.04em;}
+  .auth-card .sub{line-height:1.55;color:var(--text-muted);}
+  .pfp-circle{background:var(--primary-soft);border-color:var(--border);color:var(--text);}
+  .field label{color:var(--text-muted);font-size:12px;letter-spacing:.01em;}
+  .field input,.field select,.filter-row select{
+    min-height:46px;border:1px solid var(--border);border-radius:10px;
+    background:var(--surface);color:var(--text);
+  }
+  .field input::placeholder,.search-box input::placeholder{color:var(--text-muted);opacity:.75;}
+  .field input:focus,.field select:focus,.filter-row select:focus{border-color:var(--text);}
+  .field-note{line-height:1.55;color:var(--text-muted);}
+  .auth-switch button{color:var(--text);text-decoration:underline;text-underline-offset:3px;}
+  .app-top{position:sticky;top:0;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(16px);z-index:6;}
+  .app-content{max-width:760px;padding-top:30px;}
+  .page-head{margin-bottom:22px;}
+  .page-head h2,.row-back h2{font-size:26px;letter-spacing:-.04em;}
+  .page-head p{color:var(--text-muted);line-height:1.55;}
+  .search-box{min-height:48px;border-radius:999px;padding:10px 17px;background:var(--surface);border-color:var(--border);}
+  .search-box:focus-within{border-color:var(--text);box-shadow:0 0 0 2px color-mix(in srgb,var(--text) 12%,transparent);}
+  .filter-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+  .filter-row select{border-radius:999px;padding:9px 14px;font-weight:500;color:var(--text-muted);}
+  .student-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
+  .student-card{border-radius:16px;border-color:var(--border);background:var(--surface);}
+  .student-card:hover{border-color:var(--text-muted);box-shadow:none;transform:translateY(-2px);}
+  .student-banner,.student-banner-skeleton{height:180px;background:var(--primary-soft);}
+  .student-banner-fallback{background:var(--primary-soft);}
+  .student-banner-fallback span{width:82px;height:82px;background:var(--text);color:var(--surface);box-shadow:none;}
+  .student-card-body{padding:15px;min-height:124px;}
+  .student-name{letter-spacing:-.02em;}
+  .student-meta,.student-university{color:var(--text-muted);}
+  .student-level{background:var(--primary-soft);border-color:var(--border);color:var(--text-muted);}
+  .list{border-top:1px solid var(--border);}
+  .row-item,.feed-item{padding:16px 8px;border-color:var(--border);}
+  .row-item:hover{background:var(--primary-soft);}
+  .row-title,.feed-item b{font-weight:700;}
+  .row-sub,.fi-meta{color:var(--text-muted);}
+  .row-tag{border-radius:999px;border-color:var(--border);}
+  .comm-mark{background:var(--text);color:var(--surface);border-radius:50%;}
+  .notice-banner,.verification-card,.card{border-color:var(--border);border-radius:14px;background:var(--surface);}
+  .feed-item{gap:14px;}
+  .feed-item .fi-body{font-size:14px;line-height:1.6;}
+  .verified-badge{background:var(--text);color:var(--surface);box-shadow:0 0 0 2px var(--surface);}
+  .verification-status.success,.verification-status.error{color:var(--text-muted);}
+  .verification-status{line-height:1.5;}
+  .bottom-nav{background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(16px);border-color:var(--border);}
+  .bottom-nav button{min-height:52px;color:var(--text-muted);border-radius:999px;font-weight:600;}
+  .bottom-nav button.active{background:var(--primary-soft);color:var(--text);}
+  .bottom-nav button:hover{background:var(--primary-soft);color:var(--text);}
+  .back-btn{border-color:var(--border);background:var(--surface);color:var(--text);border-radius:50%;}
+  .back-btn:hover,.chip:hover{border-color:var(--text);color:var(--text);}
+  .chip{border-color:var(--border);background:var(--surface);color:var(--text-muted);border-radius:999px;}
+  .chip.active{background:var(--text);border-color:var(--text);color:var(--surface);}
+  .profile-card,.social-profile{max-width:600px;}
+  .profile-pfp{padding:16px 0 24px;}
+  .social-profile-head .avatar{box-shadow:0 0 0 4px var(--primary-soft);}
+  .social-profile-stats{border-color:var(--border);}
+  .social-profile-stat:not(:last-child){border-color:var(--border);}
+  .social-profile-bio{text-align:left;color:var(--text-muted);}
+  .social-profile-actions{flex-wrap:wrap;}
+  .chat-shell{border-radius:16px;border-color:var(--border);background:var(--surface);box-shadow:none;}
+  .chat-head{background:var(--surface);}
+  .chat-status{color:var(--text-muted);}
+  .chat-bubble{background:var(--primary-soft);border-radius:16px 16px 16px 5px;}
+  .chat-bubble-row.mine .chat-bubble{background:var(--text);color:var(--surface);}
+  .chat-bubble-row:not(.grouped).mine .chat-bubble:after{border-color:transparent transparent var(--text) var(--text);}
+  .chat-send-round{width:43px;height:43px;}
+  .chat-composer-pill{background:var(--bg);border-color:var(--border);}
+  .chat-composer{background:var(--surface);}
+  .chat-date-separator{background:var(--surface);border-color:var(--border);}
+  .chat-reply{border-left-color:var(--text-muted);}
+  .push-toggle.on{background:var(--text);}
+  .push-toggle.on span{background:var(--surface);}
+  .empty-state .glyph{background:var(--primary-soft);color:var(--text);}
+  .skeleton,.student-banner-skeleton{background:linear-gradient(100deg,var(--primary-soft) 20%,var(--border) 40%,var(--primary-soft) 60%);background-size:250% 100%;}
+  .student-copy-skeleton div{background:var(--primary-soft);}
+  .offline-banner{background:var(--text);color:var(--surface);}
+  :focus-visible{outline-color:var(--text)!important;}
+  @media(min-width:1000px){
+    .bottom-nav{position:fixed;top:86px;bottom:auto;left:calc(50% - 450px);width:220px;flex-direction:column;align-items:stretch;padding:8px 0;background:transparent;backdrop-filter:none;border:0;}
+    .bottom-nav button{flex:0 0 auto;flex-direction:row;justify-content:flex-start;gap:14px;padding:12px 18px;min-height:50px;font-size:14px;text-align:left;}
+    .bottom-nav button.active{font-weight:700;}
+    .app-content{width:min(640px,calc(100vw - 300px));max-width:640px;margin-left:calc(50% - 205px);margin-right:auto;}
+    .app-content.chat-mode{left:calc(50% - 205px);right:auto;width:min(720px,calc(50vw + 205px));max-width:none;}
+  }
+  @media(max-width:900px){
+    .filter-row{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .filter-row select:last-child{grid-column:1/-1;}
+    .app-content{max-width:760px;margin:0 auto;}
+  }
+  @media(max-width:640px){
+    .landing-nav,.auth-top{padding:16px 18px;}
+    .landing-mid{align-items:center;padding:5vh 18px;}
+    .landing-box{padding:28px 8px;}
+    .landing-box h1{font-size:clamp(52px,15vw,72px);}
+    .landing-box .pitch{font-size:15.5px;}
+    .auth-mid{padding:3vh 16px calc(5vh + env(safe-area-inset-bottom));}
+    .auth-card{padding:22px 18px;border-radius:16px;}
+    .auth-card h2{font-size:27px;}
+    .app-top{padding:12px 16px;}
+    .app-content{padding:22px 16px calc(108px + env(safe-area-inset-bottom));}
+    .page-head h2{font-size:24px;}
+    .filter-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+    .filter-row select:last-child{grid-column:1/-1;}
+    .student-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+    .student-banner,.student-banner-skeleton{height:clamp(125px,39vw,175px);}
+    .student-card-body{padding:12px;min-height:120px;}
+    .student-name{font-size:14px;}
+    .student-meta,.student-university{font-size:11.5px;}
+    .row-item,.feed-item{padding:14px 2px;}
+    .bottom-nav{padding:7px 4px calc(7px + env(safe-area-inset-bottom));}
+    .bottom-nav button{gap:4px;padding:6px 2px;min-height:52px;font-size:10px;}
+    .bottom-nav button.active{background:transparent;}
+    .profile-card,.social-profile{max-width:none;}
+    .social-profile-bio{text-align:center;}
+    .social-profile-actions>*{min-width:calc(50% - 4px);}
+    .verification-card{padding:16px;}
+  }
+  @media(max-width:380px){
+    .bottom-nav button{font-size:9px;}
+    .student-grid{gap:8px;}
+    .student-card-body{padding:10px;min-height:114px;}
+    .student-name{font-size:13px;}
+    .student-level{font-size:10px;padding:4px 7px;}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important;}
   }
 
 </style>
@@ -606,7 +773,7 @@ const authErrorMessage = error => {
 const normalizeProfile = profile => profile ? {...profile,isVerified:profile.is_verified || profile.verification_status==="active",full_name:profile.full_name||"",university:profile.university||"",department:profile.department||"",avatar_url:profile.avatar_url||""} : profile;
 
 /* ---------- helpers ---------- */
-const PALETTE = ["#2E22C9","#E0553B","#1B9C63","#B4257A","#0E8FA6","#8A5CF6","#C97A1E"];
+const PALETTE = ["#202020","#383838","#555555","#747474","#969696","#B8B8B8"];
 function hash(s){let h=0;for(let i=0;i<s.length;i++){h=(h<<5)-h+s.charCodeAt(i);h|=0;}return h;}
 const colorFor = (seed) => PALETTE[Math.abs(hash(seed)) % PALETTE.length];
 function initials(name){return name.split(" ").map(p=>p[0]).slice(0,2).join("").toUpperCase();}
@@ -622,10 +789,11 @@ const Icon = ({name,size=19}) => {
     case "bell": return <svg {...s}><path d="M6 10a6 6 0 1112 0c0 4 1.5 5.5 1.5 5.5H4.5S6 14 6 10z"/><path d="M10 18.5a2 2 0 004 0"/></svg>;
     case "camera": return <svg {...s}><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.3"/></svg>;
     case "arrow-left": return <svg {...s}><path d="M19 12H5M11 6l-6 6 6 6"/></svg>;
+    case "logout": return <svg {...s}><path d="M10 17l5-5-5-5M15 12H3M13 3h6a2 2 0 012 2v14a2 2 0 01-2 2h-6"/></svg>;
     case "sun": return <svg {...s}><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>;
     case "moon": return <svg {...s}><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>;
     case "whatsapp": return <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15L2 22l5.2-1.4A10 10 0 1012 2zm0 18a8 8 0 01-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1112 20zm4.4-5.9c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.5.1-.2.2-.6.8-.8 1-.1.2-.3.2-.5.1a6.5 6.5 0 01-3.3-2.9c-.2-.3.2-.3.5-1 .1-.1.1-.3 0-.4-.1-.1-.5-1.3-.7-1.7-.2-.5-.4-.4-.5-.4h-.5c-.2 0-.4.1-.6.3-.2.2-.8.8-.8 2s.8 2.3 1 2.5c.1.1 1.7 2.6 4.1 3.6.6.2 1 .4 1.4.5.6.2 1.1.1 1.5.1.5-.1 1.4-.6 1.6-1.1.2-.5.2-1 .1-1.1-.1-.1-.2-.2-.5-.3z"/></svg>;
-    case "logo": return <svg viewBox="0 0 24 24" width={size} height={size}><circle cx="7.5" cy="8" r="2.7" fill="currentColor"/><circle cx="16.5" cy="16" r="2.7" fill="currentColor"/><line x1="9.5" y1="9.8" x2="14.5" y2="14.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"/></svg>;
+    case "logo": return <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true"><path fill="currentColor" fillRule="evenodd" d="M4 2.8h7.4c4.5 0 7 2 7 5.2 0 2-1 3.4-2.8 4.2 2.1.8 3.2 2.3 3.2 4.6 0 3.5-2.5 5.3-7 5.3H4V2.8Zm4.1 3.8v3.7h3.8c1.6 0 2.5-.6 2.5-1.9s-.9-1.8-2.5-1.8H8.1Zm0 7.3v3.9h4.1c1.8 0 2.7-.6 2.7-2s-.9-1.9-2.7-1.9H8.1Z"/></svg>;
     case "chevron": return <svg {...s}><path d="M9 6l6 6-6 6"/></svg>;
     default: return null;
   }
@@ -1005,13 +1173,13 @@ function App({profile,onLogout,theme,onToggleTheme}){
   const openCommunity=community=>{setSelected({type:"community",value:community});setTab("communities")};
   const content=selected?(selected.type==="person"?<PersonProfile student={selected.value} onBack={()=>setSelected(null)} onMessage={student=>setSelected({type:"messages",value:student})}/>:selected.type==="messages"?<Messages target={selected.value} profileId={currentProfile.id} onBack={()=>setSelected(null)}/>:<CommunityDetail community={selected.value} onBack={()=>setSelected(null)}/>):tab==="discover"?<Discover onPerson={student=>{if(student.id===profile.id){setTab("profile");return;}setSelected({type:"person",value:student});}}/>:tab==="communities"?<Communities onOpen={openCommunity}/>:tab==="feed"?<Feed onOpen={openCommunity}/>:tab==="notifications"?<Notifications refreshKey={notificationRefresh} onOpenProfile={student=>setSelected({type:"person",value:student})}/>:tab==="verification"?<Verification profile={currentProfile} isVerified={isVerified} status={status} onRefresh={refreshStatus} onBack={()=>setTab("profile")} onCompleted={()=>setTab("profile")}/>:<Profile profile={currentProfile} onLogout={onLogout} onSave={saveProfile} onAvatarSaved={saved=>setCurrentProfile(saved)} isVerified={isVerified} onOpenVerification={()=>setTab("verification")}/>;
   const nav=[{id:"discover",icon:"compass",label:"Discover"},{id:"communities",icon:"users",label:"Communities"},{id:"feed",icon:"feed",label:"Feed"},{id:"notifications",icon:"bell",label:"Alerts"},{id:"profile",icon:"user",label:"Profile"}];
-  return <div className="app">{offline&&<div className="offline-banner">You're offline. Some features require an internet connection.</div>}{notificationToast&&<div className="verification-status success" style={{position:"fixed",top:16,left:16,right:16,zIndex:20,textAlign:"center"}}>{notificationToast}</div>}<header className="app-top"><Wordmark/><div style={{marginLeft:"auto",display:"flex",gap:8}}><button type="button" className="back-btn theme-toggle" aria-label={theme==="dark"?"Switch to light theme":"Switch to dark theme"} title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={onToggleTheme}><Icon name={theme==="dark"?"sun":"moon"} size={20}/></button><button className="back-btn" aria-label="Log out" onClick={onLogout}><Icon name="arrow-left" size={17}/></button></div></header><main className={"app-content "+(selected?.type==="messages"?"chat-mode":"")}>{content}</main><nav className="bottom-nav">{nav.map(item=><button key={item.id} className={tab===item.id&&!selected?"active":""} onClick={()=>{setSelected(null);setTab(item.id);if(item.id==="notifications"){setNotificationCount(0);setBoopaAppBadge(0);}}}><Icon name={item.icon} size={19}/>{item.label}{item.id==="notifications"&&notificationCount>0&&<span style={{marginLeft:4,fontSize:11,fontWeight:700}}>{notificationCount}</span>}</button>)}</nav></div>;
+  return <div className="app">{offline&&<div className="offline-banner">You're offline. Some features require an internet connection.</div>}{notificationToast&&<div className="verification-status success" style={{position:"fixed",top:16,left:16,right:16,zIndex:20,textAlign:"center"}}>{notificationToast}</div>}<header className="app-top"><Wordmark/><div style={{marginLeft:"auto",display:"flex",gap:8}}><button type="button" className="back-btn theme-toggle" aria-label={theme==="dark"?"Switch to light theme":"Switch to dark theme"} title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={onToggleTheme}><Icon name={theme==="dark"?"sun":"moon"} size={20}/></button><button className="back-btn" aria-label="Log out" onClick={onLogout}><Icon name="logout" size={17}/></button></div></header><main className={"app-content "+(selected?.type==="messages"?"chat-mode":"")}>{content}</main><nav className="bottom-nav">{nav.map(item=><button key={item.id} className={tab===item.id&&!selected?"active":""} onClick={()=>{setSelected(null);setTab(item.id);if(item.id==="notifications"){setNotificationCount(0);setBoopaAppBadge(0);}}}><Icon name={item.icon} size={19}/>{item.label}{item.id==="notifications"&&notificationCount>0&&<span style={{marginLeft:4,fontSize:11,fontWeight:700}}>{notificationCount}</span>}</button>)}</nav></div>;
 }
 
 function Root(){
   const [screen,setScreen]=useState("landing"); const [profile,setProfile]=useState(null); const [loading,setLoading]=useState(true); const [startupError,setStartupError]=useState(""); const [theme,setTheme]=useState(()=>localStorage.getItem("boopa-theme")=== "dark" ? "dark" : localStorage.getItem("boopa-theme")=== "light" ? "light" : (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   const toggleTheme=()=>setTheme(current=>current==="dark"?"light":"dark");
-  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem("boopa-theme",theme)},[theme]);
+  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem("boopa-theme",theme);document.querySelector('meta[name="theme-color"]')?.setAttribute("content",theme==="dark"?"#000000":"#FFFFFF")},[theme]);
   const recoveryPending=useRef(new URLSearchParams(window.location.hash.slice(1)).get("type")==="recovery");
   useEffect(()=>{if(!supabaseClient){setStartupError("Supabase is not configured for this deployment.");setLoading(false);return;}let mounted=true;const timeout=new Promise(resolve=>setTimeout(()=>resolve(null),8000));const makeProfile=session=>{const metadata=session.user.user_metadata||{};return normalizeProfile({id:session.user.id,email:session.user.email,full_name:metadata.full_name||"",university:metadata.university||"",department:metadata.department||"",level:metadata.level||"",number:metadata.number||"",avatar_url:metadata.avatar_url||"",bio:metadata.bio||""});};const {data}=supabaseClient.auth.onAuthStateChange((event,session)=>{if(!mounted)return;if(event==="PASSWORD_RECOVERY"&&session){recoveryPending.current=true;setProfile(makeProfile(session));setScreen("reset-password");return;}if(!session){setProfile(null);setScreen("landing");}});(async()=>{try{const session=await Promise.race([getSession(),timeout]);if(session&&mounted){setProfile(makeProfile(session));setScreen(recoveryPending.current?"reset-password":"app");}}catch(error){console.error("Boopa startup authentication failed:",{message:error?.message,code:error?.code,status:error?.status});if(mounted)setStartupError("We could not restore your session. You can still log in again.");}finally{if(mounted)setLoading(false);}})();return()=>{mounted=false;data.subscription.unsubscribe();};},[]);
   const finish=value=>{setProfile(value);setScreen("app")};

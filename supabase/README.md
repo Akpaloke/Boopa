@@ -32,7 +32,7 @@ Apply every migration in `supabase/migrations`, including `202609181430_profiles
 Set these server-side secrets only. `PAYSTACK_PLAN_CODE` is required by the Edge Functions as well:
 
 ```sh
-supabase secrets set PAYSTACK_SECRET_KEY=... SUPABASE_SERVICE_ROLE_KEY=... PAYSTACK_PLAN_CODE=PLN_wr6p28z1zstqalb VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:admin@boopa.app PUSH_WEBHOOK_SECRET=...
+supabase secrets set PAYSTACK_SECRET_KEY=... SUPABASE_SERVICE_ROLE_KEY=... PAYSTACK_PLAN_CODE=PLN_7g6114sm1lj3pr2 VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:admin@boopa.app PUSH_WEBHOOK_SECRET=...
 ```
 
 Configure the Paystack webhook URL as:

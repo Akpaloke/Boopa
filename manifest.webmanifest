@@ -5,8 +5,8 @@
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "theme_color": "#131316",
-  "background_color": "#FBFBFC",
+  "theme_color": "#000000",
+  "background_color": "#000000",
   "icons": [
     { "src": "/boopa-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
     { "src": "/boopa-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
