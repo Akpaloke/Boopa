@@ -237,6 +237,43 @@
   .feed-item>div:last-child{min-width:0;overflow-wrap:anywhere;}
   .feed-item .fi-body{font-size:13.5px;line-height:1.55;margin-top:3px;}
   .feed-item .fi-meta{font-size:12px;color:var(--text-muted);margin-top:6px;}
+  .social-section{margin:0 0 26px;}
+  .social-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;}
+  .social-section-head h3{font-size:16px;}
+  .social-status-row{display:flex;gap:14px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:thin;}
+  .social-status-person{flex:0 0 74px;display:flex;flex-direction:column;align-items:center;gap:7px;border:0;background:transparent;color:var(--text);font-size:11px;font-weight:600;}
+  .social-status-ring{width:62px;height:62px;padding:3px;border-radius:50%;border:2px solid var(--text-muted);display:flex;align-items:center;justify-content:center;}
+  .social-status-ring.active{border-color:var(--primary);border-style:solid;}
+  .social-status-ring .avatar{width:100%!important;height:100%!important;}
+  .social-status-name{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;}
+  .social-composer{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px;margin:12px 0 20px;}
+  .social-composer textarea{width:100%;min-height:84px;resize:vertical;border:1px solid var(--border);border-radius:10px;padding:11px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;line-height:1.5;}
+  .social-composer-tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:9px;}
+  .social-file-label,.social-action{min-height:38px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 11px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font-size:12px;font-weight:600;}
+  .social-file-label input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;}
+  .social-file-name{flex:1;min-width:120px;color:var(--text-muted);font-size:12px;overflow-wrap:anywhere;}
+  .social-progress{width:100%;height:6px;border-radius:99px;background:var(--border);overflow:hidden;margin-top:9px;}
+  .social-progress span{display:block;height:100%;background:var(--text);transition:width .15s ease;}
+  .social-media-shell{margin-top:9px;min-height:44px;}
+  .social-media{display:block;width:100%;max-height:440px;object-fit:contain;background:var(--bg);border-radius:10px;}
+  .social-hashtag{padding:0;border:0;background:transparent;color:var(--primary);font:inherit;font-weight:600;cursor:pointer;}
+  .social-hashtag:hover{text-decoration:underline;}
+  .social-card-actions{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap;}
+  .social-card-actions button{border:0;background:transparent;color:var(--text-muted);padding:5px 0;font:inherit;font-size:12px;font-weight:600;}
+  .social-card-actions button:hover,.social-card-actions button.liked{color:var(--text);}
+  .social-viewer{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:16px;}
+  .social-viewer-card{width:min(100%,520px);max-height:min(92vh,820px);overflow:auto;border:1px solid #444;border-radius:16px;background:#111;color:#fff;padding:14px;}
+  .social-viewer-head{display:flex;align-items:center;gap:10px;}
+  .social-viewer-head>div:nth-child(2){flex:1;min-width:0;}
+  .social-viewer-time{font-size:11px;color:#bbb;margin-top:3px;}
+  .social-viewer-body{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px 2px;line-height:1.6;}
+  .social-viewer-nav{display:flex;justify-content:space-between;gap:12px;margin-top:12px;}
+  .social-viewer-nav button{min-height:40px;padding:8px 14px;border:1px solid #555;border-radius:9px;background:#222;color:#fff;font-weight:600;}
+  .social-report-form{display:grid;gap:10px;margin-top:10px;}
+  .social-report-form select,.social-report-form textarea{width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;}
+  .social-filter{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:9px 12px;border:1px solid var(--border);border-radius:10px;color:var(--text-muted);font-size:13px;}
+  .social-filter button{margin-left:auto;border:0;background:none;color:var(--text);font-weight:700;}
+  .social-campus-label{display:block;margin-top:4px;color:var(--text-muted);font-size:12px;}
 
   .profile-card{max-width:420px;margin:0 auto;}
   .chat-shell{max-width:720px;width:100%;height:100%;min-height:0;margin:0 auto;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:18px;overflow:hidden;box-shadow:0 12px 36px color-mix(in srgb,var(--text) 7%,transparent);}
@@ -562,6 +599,67 @@ const supabaseClient = (() => {
 })();
 const PROFILE_TABLE = "profiles";
 const getSession = async () => supabaseClient ? (await supabaseClient.auth.getSession()).data.session : null;
+const SOCIAL_MEDIA_BUCKET = "boopa-social-media";
+const SOCIAL_MEDIA_BUCKET_LIMIT = 25 * 1024 * 1024;
+const SOCIAL_MEDIA_MAX_BYTES = Math.min(
+  SOCIAL_MEDIA_BUCKET_LIMIT,
+  Number(BOOPA_CONFIG.socialMediaMaxBytes) > 0 ? Number(BOOPA_CONFIG.socialMediaMaxBytes) : SOCIAL_MEDIA_BUCKET_LIMIT
+);
+const SOCIAL_VIDEO_MAX_SECONDS = Math.min(
+  60,
+  Number(BOOPA_CONFIG.socialVideoMaxSeconds) > 0 ? Number(BOOPA_CONFIG.socialVideoMaxSeconds) : 60
+);
+const extractHashtags = text => Array.from(new Set(
+  (String(text || "").match(/#[\p{L}\p{N}_]+/gu) || []).map(tag => tag.slice(1).toLocaleLowerCase())
+));
+const socialMediaType = mimeType => mimeType.startsWith("image/") ? "image" : mimeType.startsWith("video/") ? "video" : null;
+const validateSocialMediaFile = file => {
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"];
+  if (!allowedTypes.includes(file.type)) throw new Error("Choose a JPG, PNG, WebP, MP4, or WebM file.");
+  if (file.size > SOCIAL_MEDIA_MAX_BYTES) throw new Error(`Media must be smaller than ${(SOCIAL_MEDIA_MAX_BYTES / (1024 * 1024)).toFixed(0)} MB.`);
+  return socialMediaType(file.type);
+};
+const readVideoDuration = file => new Promise((resolve, reject) => {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.preload = "metadata";
+  video.onloadedmetadata = () => {
+    URL.revokeObjectURL(url);
+    resolve(video.duration);
+  };
+  video.onerror = () => {
+    URL.revokeObjectURL(url);
+    reject(new Error("This video could not be read. Choose an MP4 or WebM video."));
+  };
+  video.src = url;
+});
+const uploadSocialMediaFile = async (path, file, onProgress) => {
+  const session = await getSession();
+  if (!session?.access_token) throw new Error("Please sign in again before uploading media.");
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BOOPA_CONFIG.supabaseUrl.replace(/\/$/, "")}/storage/v1/object/${SOCIAL_MEDIA_BUCKET}/${encodedPath}`);
+    xhr.setRequestHeader("apikey", BOOPA_CONFIG.supabasePublishableKey);
+    xhr.setRequestHeader("Authorization", `Bearer ${session.access_token}`);
+    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.setRequestHeader("x-upsert", "false");
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onerror = () => reject(new Error("Media upload failed. Check your connection and try again."));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+        return;
+      }
+      let response = {};
+      try { response = JSON.parse(xhr.responseText); } catch (_) {}
+      reject(new Error(response.message || response.error || "Media upload failed."));
+    };
+    xhr.send(file);
+  });
+};
 const pushDiagnostics = () => {
   const checks={secure:window.isSecureContext||location.hostname==="localhost",notification:"Notification" in window,serviceWorker:"serviceWorker" in navigator,push:"PushManager" in window};
   Object.entries(checks).forEach(([name,ok])=>console.debug(`[Boopa Push] ${name}: ${ok?"supported":"unavailable"}`));
@@ -788,6 +886,9 @@ const Icon = ({name,size=19}) => {
     case "search": return <svg {...s}><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>;
     case "bell": return <svg {...s}><path d="M6 10a6 6 0 1112 0c0 4 1.5 5.5 1.5 5.5H4.5S6 14 6 10z"/><path d="M10 18.5a2 2 0 004 0"/></svg>;
     case "camera": return <svg {...s}><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.3"/></svg>;
+    case "clock": return <svg {...s}><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>;
+    case "heart": return <svg {...s}><path d="M20.8 8.8c0 5.2-8.8 10-8.8 10s-8.8-4.8-8.8-10a4.7 4.7 0 018.8-2.2 4.7 4.7 0 018.8 2.2z"/></svg>;
+    case "flag": return <svg {...s}><path d="M5 21V5m0 0c5-4 9 4 14 0v10c-5 4-9-4-14 0"/></svg>;
     case "arrow-left": return <svg {...s}><path d="M19 12H5M11 6l-6 6 6 6"/></svg>;
     case "logout": return <svg {...s}><path d="M10 17l5-5-5-5M15 12H3M13 3h6a2 2 0 012 2v14a2 2 0 01-2 2h-6"/></svg>;
     case "sun": return <svg {...s}><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>;
@@ -952,7 +1053,7 @@ function SignUp({onBack,onDone}){
           </div>
           <p className="field-note">Your number is only shared when another student chooses to connect with you.</p>
           {error&&<p className="verification-status error">{error}</p>}
-          <button className="submit-btn" type="submit" disabled={saving}>{saving?"Creating your profileÃ¢â‚¬Â¦":"Create my profile"}</button>
+          <button className="submit-btn" type="submit" disabled={saving}>{saving?"Creating your profile…":"Create my profile"}</button>
         </form>
       </div>
     </div>
@@ -988,15 +1089,15 @@ function Login({onBack,onDone}){
   };
   const startLogin=()=>{setForgotPassword(false);setResetSent(false);setError("");};
   if(forgotPassword)return <div className="auth-shell"><div className="auth-top"><button className="back-btn" onClick={startLogin} aria-label="Back to login"><Icon name="arrow-left"/></button><Wordmark/></div><div className="auth-mid"><form className="auth-card" onSubmit={submit}>
-    <h2>Reset your password</h2><p className="sub">{resetSent?"If a Boopa account uses that email, a password reset link is on its way. Check your inbox and spam folder.":"Enter the email address linked to your Boopa account and weÃ¢â‚¬â„¢ll send you a secure reset link."}</p>
-    {!resetSent&&<><div className="field" style={{marginTop:28}}><label htmlFor="reset-email">Email</label><input id="reset-email" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required /></div>{error&&<p className="verification-status error">{error}</p>}<button className="submit-btn" type="submit" disabled={saving}>{saving?"Sending reset linkÃ¢â‚¬Â¦":"Send reset link"}</button></>}
+    <h2>Reset your password</h2><p className="sub">{resetSent?"If a Boopa account uses that email, a password reset link is on its way. Check your inbox and spam folder.":"Enter the email address linked to your Boopa account and we’ll send you a secure reset link."}</p>
+    {!resetSent&&<><div className="field" style={{marginTop:28}}><label htmlFor="reset-email">Email</label><input id="reset-email" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required /></div>{error&&<p className="verification-status error">{error}</p>}<button className="submit-btn" type="submit" disabled={saving}>{saving?"Sending reset link…":"Send reset link"}</button></>}
     {resetSent&&<button className="submit-btn" type="button" onClick={startLogin}>Back to login</button>}
   </form></div></div>;
   return <div className="auth-shell"><div className="auth-top"><button className="back-btn" onClick={onBack}><Icon name="arrow-left"/></button><Wordmark/></div><div className="auth-mid"><form className="auth-card" onSubmit={submit}>
     <h2>Welcome back</h2><p className="sub">Log in with your WhatsApp number to continue.</p>
     <div className="field" style={{marginTop:28}}><label htmlFor="login-email">Email</label><input id="login-email" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required /></div><div className="field"><label htmlFor="login-password">Password</label><input id="login-password" type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" required /></div><button className="cta-secondary" type="button" style={{alignSelf:"flex-end",marginTop:-8}} onClick={()=>{setForgotPassword(true);setError("");setResetSent(false);}}>Forgot password?</button><div className="field"><label htmlFor="login-number">WhatsApp number</label><input id="login-number" type="tel" value={number} onChange={e=>setNumber(e.target.value)} placeholder="+234 800 000 0000" /></div>
     {error&&<p className="verification-status error">{error}</p>}
-    <button className="submit-btn" type="submit" disabled={saving}>{saving?"Signing you inÃ¢â‚¬Â¦":"Log in"}</button><div className="auth-switch">New to Boopa? <button type="button" onClick={()=>onBack()}>Create a profile</button></div>
+    <button className="submit-btn" type="submit" disabled={saving}>{saving?"Signing you in…":"Log in"}</button><div className="auth-switch">New to Boopa? <button type="button" onClick={()=>onBack()}>Create a profile</button></div>
   </form></div></div>;
 }
 
@@ -1015,14 +1116,14 @@ function PasswordReset({onDone}){
     }catch(err){console.error("Boopa password update failed:",{message:err?.message,code:err?.code,status:err?.status});setError(err?.message||"Unable to update your password. Please request a new reset link.");}finally{setSaving(false);}
   };
   if(updated){
-    return <div className="auth-shell"><div className="auth-top"><Wordmark/></div><div className="auth-mid"><div className="auth-card"><h2>Password updated</h2><p className="sub">Your Boopa password has been changed. YouÃ¢â‚¬â„¢re ready to continue.</p><button className="submit-btn" type="button" onClick={async()=>{try{const session=await getSession();if(!session)throw new Error("Your session has expired. Please log in with your new password.");const metadata=session.user.user_metadata||{};onDone(normalizeProfile({id:session.user.id,email:session.user.email,full_name:metadata.full_name||"",university:metadata.university||"",department:metadata.department||"",level:metadata.level||"",number:metadata.number||"",avatar_url:metadata.avatar_url||"",bio:metadata.bio||""}));}catch(err){setError(err.message||"Unable to continue. Please log in with your new password.");}}}>Continue to Boopa</button>{error&&<p className="verification-status error">{error}</p>}</div></div></div>;
+    return <div className="auth-shell"><div className="auth-top"><Wordmark/></div><div className="auth-mid"><div className="auth-card"><h2>Password updated</h2><p className="sub">Your Boopa password has been changed. You’re ready to continue.</p><button className="submit-btn" type="button" onClick={async()=>{try{const session=await getSession();if(!session)throw new Error("Your session has expired. Please log in with your new password.");const metadata=session.user.user_metadata||{};onDone(normalizeProfile({id:session.user.id,email:session.user.email,full_name:metadata.full_name||"",university:metadata.university||"",department:metadata.department||"",level:metadata.level||"",number:metadata.number||"",avatar_url:metadata.avatar_url||"",bio:metadata.bio||""}));}catch(err){setError(err.message||"Unable to continue. Please log in with your new password.");}}}>Continue to Boopa</button>{error&&<p className="verification-status error">{error}</p>}</div></div></div>;
   }
   return <div className="auth-shell"><div className="auth-top"><Wordmark/></div><div className="auth-mid"><form className="auth-card" onSubmit={submit}>
     <h2>Choose a new password</h2><p className="sub">Create a new password for your Boopa account.</p>
     <div className="field" style={{marginTop:28}}><label htmlFor="new-password">New password</label><input id="new-password" type="password" minLength="8" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" required /></div>
     <div className="field"><label htmlFor="confirm-password">Confirm new password</label><input id="confirm-password" type="password" minLength="8" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} autoComplete="new-password" required /></div>
     {error&&<p className="verification-status error">{error}</p>}
-    <button className="submit-btn" type="submit" disabled={saving}>{saving?"Updating passwordÃ¢â‚¬Â¦":"Update password"}</button>
+    <button className="submit-btn" type="submit" disabled={saving}>{saving?"Updating password…":"Update password"}</button>
   </form></div></div>;
 }
 
@@ -1040,13 +1141,293 @@ function PersonRow({student,onClick}){
   </article>;
 }
 
-function Discover({onPerson}){
+function Discover({onPerson,profile,statusTagFilter,onStatusHashtag}){
   const [query,setQuery] = useState(""); const [university,setUniversity] = useState("All universities"); const [level,setLevel] = useState("All levels"); const [department,setDepartment] = useState("All departments"); const [students,setStudents] = useState([]); const [loading,setLoading] = useState(true); const [error,setError] = useState("");
   const load=async()=>{setLoading(true);setError("");try{const client=requireClient();const sessionResult=await client.auth.getSession();if(sessionResult.error)throw sessionResult.error;const currentUser=sessionResult.data?.session?.user;if(!currentUser)throw new Error("Please sign in to discover students.");let queryResult=await client.from("public_profiles").select("id,full_name,university,department,level,avatar_url,bio,is_verified,verification_status,created_at,updated_at").neq("id",currentUser.id).order("created_at",{ascending:false});if(queryResult.error){console.error("Discover public profiles error:",queryResult.error);queryResult=await client.from(PROFILE_TABLE).select("id,full_name,university,department,level,avatar_url,bio,is_verified,verification_status,created_at,updated_at").neq("id",currentUser.id).order("created_at",{ascending:false});}if(queryResult.error){console.error("Discover students error:",queryResult.error);throw queryResult.error;}console.debug("Discover loaded profiles:",(queryResult.data||[]).length);setStudents((queryResult.data||[]).map(normalizeProfile));}catch(err){console.error("Discover students error:",err);setError(err?.message==="Failed to fetch"?"Unable to load students. Check your connection and try again.":err?.message||"Unable to load students. Please try again.");}finally{setLoading(false);}};
   useEffect(()=>{load();if(!supabaseClient)return;const channel=supabaseClient.channel("profiles-discover").on("postgres_changes",{event:"*",schema:"public",table:PROFILE_TABLE},load).subscribe();return()=>supabaseClient.removeChannel(channel);},[]);
   const results=students.filter(student=>(student.full_name+" "+(student.department||"")+" "+(student.university||"")).toLowerCase().includes(query.toLowerCase())&&(university==="All universities"||student.university===university)&&(level==="All levels"||student.level===level)&&(department==="All departments"||student.department===department));
   const universities=["All universities",...Array.from(new Set(students.map(student=>student.university).filter(Boolean)))]; const departments=["All departments",...Array.from(new Set(students.map(student=>student.department).filter(Boolean)))];
-  return <div className="motion-in"><div className="page-head"><h2>Find your people</h2><p>Discover real students who share your campus and interests.</p></div><div className="search-box"><Icon name="search" size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search names, departments or interests" aria-label="Search students"/></div><div className="filter-row"><select value={university} onChange={e=>setUniversity(e.target.value)}>{universities.map(item=><option key={item}>{item}</option>)}</select><select value={level} onChange={e=>setLevel(e.target.value)}><option>All levels</option>{LEVELS.map(item=><option key={item} value={item}>{item} Level</option>)}</select><select value={department} onChange={e=>setDepartment(e.target.value)}>{departments.map(item=><option key={item}>{item}</option>)}</select></div><div className="student-grid">{loading?[1,2,3,4].map(item=><div className="student-card-skeleton" key={item}><div className="student-banner-skeleton"/><div className="student-copy-skeleton"><div/><div/><div/></div></div>):error?<div className="student-grid-empty"><EmptyState icon="user" title="Unable to load students" body={error}/></div>:results.length?results.map((student,index)=><div className="stagger-in" style={{"--item-index":index}} key={student.id}><PersonRow student={student} onClick={()=>onPerson(student)}/></div>):<div className="student-grid-empty"><EmptyState icon="users" title="No other students have joined yet" body="Invite your friends to Boopa."/></div>}</div></div>;
+  return <div className="motion-in"><Statuses profile={profile} filter={statusTagFilter} onHashtag={onStatusHashtag}/><div className="page-head"><h2>Find your people</h2><p>Discover real students who share your campus and interests.</p></div><div className="search-box"><Icon name="search" size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search names, departments or interests" aria-label="Search students"/></div><div className="filter-row"><select value={university} onChange={e=>setUniversity(e.target.value)}>{universities.map(item=><option key={item}>{item}</option>)}</select><select value={level} onChange={e=>setLevel(e.target.value)}><option>All levels</option>{LEVELS.map(item=><option key={item} value={item}>{item} Level</option>)}</select><select value={department} onChange={e=>setDepartment(e.target.value)}>{departments.map(item=><option key={item}>{item}</option>)}</select></div><div className="student-grid">{loading?[1,2,3,4].map(item=><div className="student-card-skeleton" key={item}><div className="student-banner-skeleton"/><div className="student-copy-skeleton"><div/><div/><div/></div></div>):error?<div className="student-grid-empty"><EmptyState icon="user" title="Unable to load students" body={error}/></div>:results.length?results.map((student,index)=><div className="stagger-in" style={{"--item-index":index}} key={student.id}><PersonRow student={student} onClick={()=>onPerson(student)}/></div>):<div className="student-grid-empty"><EmptyState icon="users" title="No other students have joined yet" body="Invite your friends to Boopa."/></div>}</div></div>;
+}
+
+function HashtagText({text,onHashtag}){
+  const parts=String(text||"").split(/(#[\p{L}\p{N}_]+)/gu);
+  return <>{parts.map((part,index)=>part.startsWith("#")?<button type="button" className="social-hashtag" key={index} onClick={()=>onHashtag?.(part.slice(1).toLocaleLowerCase())}>{part}</button>:part)}</>;
+}
+
+function SocialMedia({item}){
+  const container=useRef(null);
+  const [source,setSource]=useState("");
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    if(!item?.media_path)return;
+    let active=true;
+    let objectUrl="";
+    const download=async()=>{
+      try{
+        const {data,error:downloadError}=await requireClient().storage.from(SOCIAL_MEDIA_BUCKET).download(item.media_path);
+        if(downloadError)throw downloadError;
+        objectUrl=URL.createObjectURL(data);
+        if(active)setSource(objectUrl);
+        else URL.revokeObjectURL(objectUrl);
+      }catch(err){if(active)setError(err.message||"Unable to load this media.");}
+    };
+    const observer=typeof IntersectionObserver==="undefined"?null:new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();download();}
+    },{rootMargin:"160px"});
+    if(observer&&container.current)observer.observe(container.current);else download();
+    return()=>{active=false;observer?.disconnect();if(objectUrl)URL.revokeObjectURL(objectUrl);};
+  },[item?.media_path]);
+  if(!item?.media_path)return null;
+  return <div ref={container} className="social-media-shell">{error?<div className="verification-status error">{error}</div>:!source?<div className="verification-status">Loading media…</div>:item.media_type==="video"
+    ?<video className="social-media" src={source} controls playsInline preload="metadata"/>
+    :<img className="social-media" src={source} alt="Shared by a Boopa student" loading="lazy"/>}</div>;
+}
+
+function SocialComposer({kind,profile,onCreated}){
+  const isStatus=kind==="status";
+  const table=isStatus?"student_statuses":"campus_trending_posts";
+  const [body,setBody]=useState("");
+  const [file,setFile]=useState(null);
+  const [fileType,setFileType]=useState("");
+  const [duration,setDuration]=useState(null);
+  const [preview,setPreview]=useState("");
+  const [progress,setProgress]=useState(0);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [success,setSuccess]=useState("");
+  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview);},[preview]);
+  const selectFile=async event=>{
+    const nextFile=event.target.files?.[0];
+    event.target.value="";
+    if(!nextFile)return;
+    setError("");setSuccess("");
+    try{
+      const type=validateSocialMediaFile(nextFile);
+      let nextDuration=null;
+      if(type==="video"){
+        const seconds=await readVideoDuration(nextFile);
+        if(!Number.isFinite(seconds)||seconds<=0||seconds>SOCIAL_VIDEO_MAX_SECONDS)throw new Error(`Videos must be ${SOCIAL_VIDEO_MAX_SECONDS} seconds or shorter.`);
+        nextDuration=Math.ceil(seconds);
+      }
+      setFile(nextFile);setFileType(type);setDuration(nextDuration);setPreview(URL.createObjectURL(nextFile));
+    }catch(err){setError(err.message||"This media file cannot be uploaded.");}
+  };
+  const submit=async event=>{
+    event.preventDefault();
+    if(busy)return;
+    const content=body.trim();
+    const tags=extractHashtags(content);
+    if(!content&&!file){setError("Add text or choose an image or video.");return;}
+    if(tags.length>20){setError("Use no more than 20 hashtags in one post.");return;}
+    if(!isStatus&&!profile.university?.trim()){setError("Add your university to your Boopa profile before posting to Campus Trending.");return;}
+    setBusy(true);setError("");setSuccess("");setProgress(0);
+    let inserted=null;
+    const id=window.crypto?.randomUUID?.();
+    if(!id){setBusy(false);setError("This browser cannot securely create a media upload. Update your browser and try again.");return;}
+    const extension=file?({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm"}[file.type]):null;
+    const mediaPath=file?`${profile.id}/${id}.${extension}`:null;
+    const payload={id,author_id:profile.id,body:content,hashtags:tags,media_path:mediaPath,media_type:fileType||null,media_mime_type:file?.type||null,media_duration_seconds:duration};
+    if(!isStatus)payload.university=profile.university.trim();
+    try{
+      const {data,error:insertError}=await requireClient().from(table).insert(payload).select("*").single();
+      if(insertError)throw insertError;
+      inserted=data;
+      if(file)await uploadSocialMediaFile(mediaPath,file,setProgress);
+      setBody("");setFile(null);setFileType("");setDuration(null);setPreview("");setProgress(0);
+      setSuccess(isStatus?"Your status is live for 24 hours.":"Your post was shared with your campus.");
+      onCreated?.();
+    }catch(err){
+      if(inserted){
+        let rowRemoved=false;
+        try{
+          const {error:cleanupError}=await requireClient().from(table).delete().eq("id",inserted.id).select("id").single();
+          if(cleanupError)console.error("Boopa social upload row cleanup failed:",cleanupError);
+          else rowRemoved=true;
+        }catch(cleanupError){console.error("Boopa social upload row cleanup failed:",cleanupError);}
+        if(file&&rowRemoved){
+          try{
+            const {error:storageError}=await requireClient().storage.from(SOCIAL_MEDIA_BUCKET).remove([mediaPath]);
+            if(storageError)console.error("Boopa social upload media cleanup failed:",storageError);
+          }catch(storageError){console.error("Boopa social upload media cleanup failed:",storageError);}
+        }
+      }
+      setError(err.message||"Unable to share this content. Please try again.");
+    }finally{setBusy(false);}
+  };
+  return <form className="social-composer" onSubmit={submit}>
+    <textarea value={body} onChange={event=>setBody(event.target.value)} maxLength={isStatus?1000:5000} placeholder={isStatus?"Share a moment with your status…":"What’s happening on your campus?"} aria-label={isStatus?"Status text":"Campus post text"}/>
+    {preview&&<div>{fileType==="video"?<video className="social-media" src={preview} controls playsInline/>:<img className="social-media" src={preview} alt="Selected upload preview"/>}</div>}
+    <div className="social-composer-tools">
+      <label className="social-file-label"><Icon name="camera" size={16}/>{file?"Change media":"Add photo/video"}<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" disabled={busy} onChange={selectFile}/></label>
+      {file&&<button type="button" className="social-action" disabled={busy} onClick={()=>{setFile(null);setFileType("");setDuration(null);setPreview("");}}>Remove media</button>}
+      <span className="social-file-name">{file?`${file.name} · ${(file.size/(1024*1024)).toFixed(1)} MB${duration?` · ${duration}s`:""}`:`Up to ${(SOCIAL_MEDIA_MAX_BYTES/(1024*1024)).toFixed(0)} MB${isStatus?` · videos up to ${SOCIAL_VIDEO_MAX_SECONDS}s`:""}`}</span>
+      <button className="submit-btn" type="submit" disabled={busy} style={{width:"auto",marginTop:0,padding:"9px 14px"}}>{busy?(file?`Uploading ${progress}%`:"Sharing…"):isStatus?"Share status":"Post to campus"}</button>
+    </div>
+    {busy&&file&&<div className="social-progress" role="progressbar" aria-valuenow={progress} aria-valuemin="0" aria-valuemax="100"><span style={{width:progress+"%"}}/></div>}
+    {error&&<div className="verification-status error" role="alert">{error}</div>}
+    {success&&<div className="verification-status success" role="status">{success}</div>}
+  </form>;
+}
+
+function Statuses({profile,filter,onHashtag}){
+  const [items,setItems]=useState([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [message,setMessage]=useState("");
+  const [selectedId,setSelectedId]=useState("");
+  const [now,setNow]=useState(Date.now());
+  const load=async()=>{
+    setError("");
+    try{
+      let query=requireClient().from("student_statuses").select("*,author:profiles!student_statuses_author_id_fkey(id,full_name,avatar_url,is_verified,verification_status)").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(100);
+      if(filter)query=query.contains("hashtags",[filter]);
+      const {data,error:queryError}=await query;
+      if(queryError)throw queryError;
+      setItems(data||[]);
+    }catch(err){setError(err.message||"Unable to load statuses.");}
+    finally{setLoading(false);}
+  };
+  useEffect(()=>{setLoading(true);load();const refresh=setInterval(load,60000);const clock=setInterval(()=>setNow(Date.now()),1000);return()=>{clearInterval(refresh);clearInterval(clock);};},[filter]);
+  const visibleItems=items.filter(item=>new Date(item.expires_at).getTime()>now);
+  const grouped=Array.from(visibleItems.reduce((map,item)=>{const key=item.author_id;if(!map.has(key))map.set(key,[]);map.get(key).push(item);return map;},new Map()).entries()).map(([authorId,statuses])=>({authorId,statuses,author:statuses[0].author||{full_name:"Boopa student"}})).sort((a,b)=>(a.authorId===profile.id?-1:b.authorId===profile.id?1:0));
+  const currentIndex=visibleItems.findIndex(item=>item.id===selectedId);
+  const current=currentIndex>=0?visibleItems[currentIndex]:null;
+  const remaining=item=>{const seconds=Math.max(0,Math.ceil((new Date(item.expires_at).getTime()-now)/1000));const hours=Math.floor(seconds/3600);const minutes=Math.floor((seconds%3600)/60);return hours?`${hours}h ${minutes}m left`:`${minutes}m left`;};
+  const remove=async item=>{
+    if(!window.confirm("Delete this status?"))return;
+    setMessage("");setError("");
+    try{
+      const {error:deleteError}=await requireClient().from("student_statuses").delete().eq("id",item.id).select("id").single();
+      if(deleteError)throw deleteError;
+      setItems(currentItems=>currentItems.filter(status=>status.id!==item.id));
+      setSelectedId("");
+      if(item.media_path){
+        const {error:storageError}=await requireClient().storage.from(SOCIAL_MEDIA_BUCKET).remove([item.media_path]);
+        if(storageError)throw new Error("Status deleted, but its media could not be removed. It is no longer visible.");
+      }
+      setMessage("Status deleted.");
+    }catch(err){setError(err.message||"Unable to delete this status.");}
+  };
+  return <section className="social-section" aria-label="Student statuses">
+    <div className="social-section-head"><h3>Statuses</h3>{filter&&<button type="button" className="social-action" onClick={()=>onHashtag("")}>Clear #{filter}</button>}</div>
+    <SocialComposer kind="status" profile={profile} onCreated={load}/>
+    {message&&<div className="verification-status success">{message}</div>}
+    {error&&<div className="verification-status error" role="alert">{error}</div>}
+    {loading?<div className="skeleton"/>:grouped.length?<div className="social-status-row">{grouped.map(group=><button type="button" className="social-status-person" key={group.authorId} onClick={()=>setSelectedId(group.statuses[0].id)} aria-label={`View ${group.author.full_name||"student"} status`}>
+      <span className="social-status-ring active"><Avatar name={group.author.full_name||"Boopa student"} photo={group.author.avatar_url} size={54}/></span>
+      <span className="social-status-name">{group.authorId===profile.id?"Your status":group.author.full_name||"Student"}</span>
+    </button>)}</div>:!error?<EmptyState icon="clock" title={filter?"No active statuses for this hashtag":"No active statuses yet"} body={filter?"Try another hashtag or clear this filter.":"Share a moment, or check back when other students post."}/>:null}
+    {current&&<div className="social-viewer" role="dialog" aria-modal="true" aria-label="Student status" onClick={event=>{if(event.target===event.currentTarget)setSelectedId("");}}>
+      <div className="social-viewer-card">
+        <div className="social-viewer-head"><Avatar name={current.author?.full_name||"Student"} photo={current.author?.avatar_url} size={42}/><div><b>{current.author?.full_name||"Student"}</b><div className="social-viewer-time"><Icon name="clock" size={12}/> {remaining(current)}</div></div><button type="button" className="social-action" onClick={()=>setSelectedId("")}>Close</button></div>
+        <SocialMedia item={current}/>
+        {current.body&&<div className="social-viewer-body"><HashtagText text={current.body} onHashtag={onHashtag}/></div>}
+        {current.author_id===profile.id&&<button type="button" className="social-action" onClick={()=>remove(current)}>Delete status</button>}
+        <div className="social-viewer-nav"><button type="button" disabled={currentIndex<=0} onClick={()=>setSelectedId(visibleItems[currentIndex-1]?.id||"")}>Previous</button><span className="social-viewer-time">{currentIndex+1} of {visibleItems.length}</span><button type="button" disabled={currentIndex>=visibleItems.length-1} onClick={()=>setSelectedId(visibleItems[currentIndex+1]?.id||"")}>Next</button></div>
+      </div>
+    </div>}
+  </section>;
+}
+
+function CampusTrending({profile,filter,onHashtag}){
+  const [posts,setPosts]=useState([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [reportingId,setReportingId]=useState("");
+  const [reportReason,setReportReason]=useState("inappropriate");
+  const [reportDetails,setReportDetails]=useState("");
+  const [busyId,setBusyId]=useState("");
+  const [message,setMessage]=useState("");
+  const load=async()=>{
+    setError("");
+    if(!profile.university?.trim()){setPosts([]);setLoading(false);return;}
+    try{
+      let query=requireClient().from("campus_trending_posts").select("*,author:profiles!campus_trending_posts_author_id_fkey(id,full_name,avatar_url,is_verified,verification_status)").eq("university",profile.university.trim()).order("created_at",{ascending:false}).limit(75);
+      if(filter)query=query.contains("hashtags",[filter]);
+      const {data,error:queryError}=await query;
+      if(queryError)throw queryError;
+      const currentPosts=data||[];
+      const ids=currentPosts.map(post=>post.id);
+      let reactions=[];
+      if(ids.length){
+        const result=await requireClient().from("campus_trending_reactions").select("post_id,user_id").in("post_id",ids);
+        if(result.error)throw result.error;
+        reactions=result.data||[];
+      }
+      const enriched=currentPosts.map(post=>{
+        const forPost=reactions.filter(reaction=>reaction.post_id===post.id);
+        return {...post,reaction_count:forPost.length,liked:forPost.some(reaction=>reaction.user_id===profile.id)};
+      }).sort((a,b)=>b.reaction_count-a.reaction_count||new Date(b.created_at)-new Date(a.created_at));
+      setPosts(enriched);
+    }catch(err){setError(err.message||"Unable to load campus posts.");}
+    finally{setLoading(false);}
+  };
+  useEffect(()=>{setLoading(true);load();},[profile.university,filter]);
+  const toggleLike=async post=>{
+    setBusyId(post.id);setError("");
+    try{
+      const client=requireClient();
+      const result=post.liked
+        ?await client.from("campus_trending_reactions").delete().eq("post_id",post.id).eq("user_id",profile.id)
+        :await client.from("campus_trending_reactions").insert({post_id:post.id,user_id:profile.id});
+      if(result.error)throw result.error;
+      await load();
+    }catch(err){setError(err.message||"Unable to update your reaction.");}
+    finally{setBusyId("");}
+  };
+  const deletePost=async post=>{
+    if(!window.confirm("Delete this campus post?"))return;
+    setBusyId(post.id);setError("");setMessage("");
+    try{
+      const {error:deleteError}=await requireClient().from("campus_trending_posts").delete().eq("id",post.id).select("id").single();
+      if(deleteError)throw deleteError;
+      setPosts(current=>current.filter(item=>item.id!==post.id));
+      if(post.media_path){
+        const {error:storageError}=await requireClient().storage.from(SOCIAL_MEDIA_BUCKET).remove([post.media_path]);
+        if(storageError)throw new Error("Post deleted, but its media could not be removed. It is no longer visible.");
+      }
+      setMessage("Post deleted.");
+    }catch(err){setError(err.message||"Unable to delete this post.");}
+    finally{setBusyId("");}
+  };
+  const sendReport=async(event,post)=>{
+    event.preventDefault();setError("");setMessage("");setBusyId(post.id);
+    try{
+      const {error:reportError}=await requireClient().from("campus_trending_reports").insert({post_id:post.id,reporter_id:profile.id,reason:reportReason,details:reportDetails.trim()});
+      if(reportError)throw reportError;
+      setReportingId("");setReportDetails("");setMessage("Thanks. Your report was sent to Boopa moderators.");
+    }catch(err){setError(err.code==="23505"?"You have already reported this post.":err.message||"Unable to send your report.");}
+    finally{setBusyId("");}
+  };
+  return <div className="motion-in">
+    <div className="page-head"><h2>Campus Trending</h2><p>Real posts shared by students at your university.</p>{profile.university&&<span className="social-campus-label">{profile.university}</span>}</div>
+    {!profile.university?.trim()?<EmptyState icon="users" title="Add your university" body="Add your university to your Boopa profile to browse and post to Campus Trending."/>:<>
+      <SocialComposer kind="campus" profile={profile} onCreated={load}/>
+      {filter&&<div className="social-filter">Showing posts tagged <b>#{filter}</b><button type="button" onClick={()=>onHashtag("")}>Clear</button></div>}
+      {message&&<div className="verification-status success">{message}</div>}
+      {error&&<div className="verification-status error" role="alert">{error}</div>}
+      <div className="social-section-head"><h3>Trending at {profile.university}</h3><button type="button" className="social-action" onClick={()=>{setLoading(true);load();}}>Refresh</button></div>
+      {loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):posts.length?posts.map(post=><article className="feed-item" key={post.id}>
+        <Avatar name={post.author?.full_name||"Student"} photo={post.author?.avatar_url} size={40}/>
+        <div style={{flex:1,minWidth:0}}>
+          <b>{post.author?.full_name||"Student"}{post.author?.is_verified&&<VerifiedBadge/>}</b>
+          <div className="fi-body"><HashtagText text={post.body} onHashtag={onHashtag}/></div>
+          <SocialMedia item={post}/>
+          <div className="fi-meta">{post.university} · {new Date(post.created_at).toLocaleString()}</div>
+          <div className="social-card-actions">
+            <button type="button" className={post.liked?"liked":""} disabled={busyId===post.id} onClick={()=>toggleLike(post)}><Icon name="heart" size={15}/> {post.reaction_count||0} {post.reaction_count===1?"like":"likes"}</button>
+            {post.author_id===profile.id?<button type="button" disabled={busyId===post.id} onClick={()=>deletePost(post)}>Delete</button>:<button type="button" disabled={busyId===post.id} onClick={()=>{setReportingId(reportingId===post.id?"":post.id);setError("");}}><Icon name="flag" size={14}/> Report</button>}
+          </div>
+          {reportingId===post.id&&<form className="social-report-form" onSubmit={event=>sendReport(event,post)}>
+            <label>Report reason<select value={reportReason} onChange={event=>setReportReason(event.target.value)}><option value="inappropriate">Inappropriate content</option><option value="misleading">Misleading information</option><option value="harassment">Harassment</option><option value="unsafe">Unsafe content</option><option value="other">Other</option></select></label>
+            <textarea maxLength={1000} value={reportDetails} onChange={event=>setReportDetails(event.target.value)} placeholder="Add context (optional)"/>
+            <div className="social-composer-tools"><button className="social-action" type="button" onClick={()=>setReportingId("")}>Cancel</button><button className="submit-btn" type="submit" disabled={busyId===post.id} style={{width:"auto",marginTop:0}}>Send report</button></div>
+          </form>}
+        </div>
+      </article>):<EmptyState icon="feed" title={filter?"No campus posts for this hashtag":"No campus posts yet"} body={filter?"Try another hashtag or clear this filter.":"Be the first student at your university to share what’s happening."}/>}
+    </>}
+  </div>;
 }
 
 function Communities({onOpen}){
@@ -1055,7 +1436,7 @@ function Communities({onOpen}){
   useEffect(()=>{load();},[]);
   const create=async e=>{e.preventDefault();setError("");setSaving(true);try{const session=await getSession();if(!session)throw new Error("Please sign in to create a community.");const payload={...form,name:form.name.trim(),description:form.description.trim(),university:form.university.trim(),department:form.department.trim()||null,whatsapp_link:form.whatsapp_link.trim()||null,owner_id:session.user.id,cat:"General"};if(!payload.name||!payload.description||!payload.university)throw new Error("Name, description, and university are required.");const {data,error}=await requireClient().from("communities").insert(payload).select("*").single();if(error)throw error;setItems(current=>[data,...current]);setForm({name:"",description:"",university:"",department:"",whatsapp_link:""});setCreating(false);}catch(err){setError(err.message);}finally{setSaving(false);}};
   const categories=["All",...Array.from(new Set(items.map(item=>item.cat)))]; const filtered=category==="All"?items:items.filter(item=>item.cat===category);
-  return <div className="motion-in"><div className="page-head"><h2>Communities</h2><p>Find a space for your interests and ideas.</p></div><button className="submit-btn" onClick={()=>setCreating(!creating)}>{creating?"Cancel":"Create community"}</button>{creating&&<form className="edit-fields" onSubmit={create}><div className="field"><label>Community name</label><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} required /></div><div className="field"><label>Description</label><input value={form.description} onChange={e=>setForm({...form,description:e.target.value})} required /></div><div className="field"><label>University</label><input value={form.university} onChange={e=>setForm({...form,university:e.target.value})} required /></div><div className="field"><label>Department (optional)</label><input value={form.department} onChange={e=>setForm({...form,department:e.target.value})} /></div><div className="field"><label>Community/group invite link</label><input type="url" value={form.whatsapp_link} onChange={e=>setForm({...form,whatsapp_link:e.target.value})} placeholder="https://chat.whatsapp.com/..." /></div><button className="submit-btn" type="submit" disabled={saving}>{saving?"CreatingÃ¢â‚¬Â¦":"Save community"}</button></form>}{error&&<p className="verification-status error">{error}</p>}<div className="chip-row">{categories.map(item=><button key={item} className={"chip "+(category===item?"active":"")} onClick={()=>setCategory(item)}>{item}</button>)}</div><div className="list">{loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):filtered.length?filtered.map(item=><div className="row-item clickable" key={item.id} onClick={()=>onOpen(item)} role="button" tabIndex="0"><div className="comm-mark">{item.name.charAt(0)}</div><div className="row-text"><div className="row-title">{item.name}{item.is_verified&&<VerifiedBadge/>}</div><div className="row-sub">{item.members||0} members Ã‚Â· {item.description||item.desc}</div></div><span className="row-tag">{item.cat||item.category}</span><Icon name="chevron" size={17}/></div>):<EmptyState icon="users" title="No communities yet" body="Create the first student community on Boopa."/>}</div></div>;
+  return <div className="motion-in"><div className="page-head"><h2>Communities</h2><p>Find a space for your interests and ideas.</p></div><button className="submit-btn" onClick={()=>setCreating(!creating)}>{creating?"Cancel":"Create community"}</button>{creating&&<form className="edit-fields" onSubmit={create}><div className="field"><label>Community name</label><input value={form.name} onChange={e=>setForm({...form,name:e.target.value})} required /></div><div className="field"><label>Description</label><input value={form.description} onChange={e=>setForm({...form,description:e.target.value})} required /></div><div className="field"><label>University</label><input value={form.university} onChange={e=>setForm({...form,university:e.target.value})} required /></div><div className="field"><label>Department (optional)</label><input value={form.department} onChange={e=>setForm({...form,department:e.target.value})} /></div><div className="field"><label>Community/group invite link</label><input type="url" value={form.whatsapp_link} onChange={e=>setForm({...form,whatsapp_link:e.target.value})} placeholder="https://chat.whatsapp.com/..." /></div><button className="submit-btn" type="submit" disabled={saving}>{saving?"Creating…":"Save community"}</button></form>}{error&&<p className="verification-status error">{error}</p>}<div className="chip-row">{categories.map(item=><button key={item} className={"chip "+(category===item?"active":"")} onClick={()=>setCategory(item)}>{item}</button>)}</div><div className="list">{loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):filtered.length?filtered.map(item=><div className="row-item clickable" key={item.id} onClick={()=>onOpen(item)} role="button" tabIndex="0"><div className="comm-mark">{item.name.charAt(0)}</div><div className="row-text"><div className="row-title">{item.name}{item.is_verified&&<VerifiedBadge/>}</div><div className="row-sub">{item.members||0} members · {item.description||item.desc}</div></div><span className="row-tag">{item.cat||item.category}</span><Icon name="chevron" size={17}/></div>):<EmptyState icon="users" title="No communities yet" body="Create the first student community on Boopa."/>}</div></div>;
 }
 
 function CommunityDetail({community,onBack}){
@@ -1063,14 +1444,14 @@ function CommunityDetail({community,onBack}){
   useEffect(()=>{(async()=>{try{const session=await getSession();setOwner(session?.user.id===community.owner_id);const {data,error}=await requireClient().from("posts").select("*,profiles(id,full_name,avatar_url,university,department,level,is_verified)").eq("community_id",community.id).order("created_at",{ascending:false});if(error)throw error;setPosts(data||[]);}catch(error){setMessage(error.message);}finally{setLoading(false);}})();},[community.id]);
   const saveLink=async e=>{e.preventDefault();try{const {data,error}=await requireClient().from("communities").update({whatsapp_link:link.trim()||null}).eq("id",community.id).select("*").single();if(error)throw error;Object.assign(community,data);setEditingLink(false);setMessage("Community link updated.");}catch(error){setMessage(error.message);}};
   const whatsapp=link;
-  return <div className="motion-in"><div className="row-back"><button className="back-btn" onClick={onBack}><Icon name="arrow-left" size={18}/></button><h2>{community.name}{community.is_verified&&<VerifiedBadge/>}</h2></div><div className="notice-banner"><div className="comm-mark">{community.name.charAt(0)}</div><div><b>{community.members||0} members Ã‚Â· {community.cat||community.category}</b><span>{community.description||community.desc}</span></div></div>{whatsapp?<button className="submit-btn" onClick={()=>window.open(whatsapp,"_blank","noopener,noreferrer")}>Join Community</button>:<div className="verification-status">This community has not added an invite link yet.</div>}{owner&&(editingLink?<form className="edit-fields" onSubmit={saveLink}><div className="field"><label>Community/group invite link</label><input type="url" value={link} onChange={e=>setLink(e.target.value)} /></div><button className="submit-btn" type="submit">Save link</button></form>:<button className="cta-secondary" onClick={()=>setEditingLink(true)}>Edit community link</button>)}{message&&<div className="verification-status">{message}</div>}<div className="list" style={{marginTop:18}}>{loading?<div className="skeleton"/>:posts.length?posts.map(post=><div className="feed-item" key={post.id}><Avatar name={post.profiles?.full_name||"Student"} photo={post.profiles?.avatar_url} size={38}/><div><b>{post.profiles?.full_name||"Student"}{post.profiles?.is_verified&&<VerifiedBadge/>}</b><div className="fi-body">{post.body}</div><div className="fi-meta">{new Date(post.created_at).toLocaleString()}</div></div></div>):<EmptyState icon="feed" title="No posts yet" body="Be the first to share something with this community."/>}</div></div>;
+  return <div className="motion-in"><div className="row-back"><button className="back-btn" onClick={onBack}><Icon name="arrow-left" size={18}/></button><h2>{community.name}{community.is_verified&&<VerifiedBadge/>}</h2></div><div className="notice-banner"><div className="comm-mark">{community.name.charAt(0)}</div><div><b>{community.members||0} members · {community.cat||community.category}</b><span>{community.description||community.desc}</span></div></div>{whatsapp?<button className="submit-btn" onClick={()=>window.open(whatsapp,"_blank","noopener,noreferrer")}>Join Community</button>:<div className="verification-status">This community has not added an invite link yet.</div>}{owner&&(editingLink?<form className="edit-fields" onSubmit={saveLink}><div className="field"><label>Community/group invite link</label><input type="url" value={link} onChange={e=>setLink(e.target.value)} /></div><button className="submit-btn" type="submit">Save link</button></form>:<button className="cta-secondary" onClick={()=>setEditingLink(true)}>Edit community link</button>)}{message&&<div className="verification-status">{message}</div>}<div className="list" style={{marginTop:18}}>{loading?<div className="skeleton"/>:posts.length?posts.map(post=><div className="feed-item" key={post.id}><Avatar name={post.profiles?.full_name||"Student"} photo={post.profiles?.avatar_url} size={38}/><div><b>{post.profiles?.full_name||"Student"}{post.profiles?.is_verified&&<VerifiedBadge/>}</b><div className="fi-body">{post.body}</div><div className="fi-meta">{new Date(post.created_at).toLocaleString()}</div></div></div>):<EmptyState icon="feed" title="No posts yet" body="Be the first to share something with this community."/>}</div></div>;
 }
 
 function Feed({onOpen}){
   const [posts,setPosts]=useState([]); const [loading,setLoading]=useState(true); const [error,setError]=useState("");
   const load=async()=>{try{const {data,error}=await requireClient().from("posts").select("*,profiles(id,full_name,avatar_url,university,department,level,is_verified),communities(id,name)").order("created_at",{ascending:false}).limit(50);if(error)throw error;setPosts(data||[]);}catch(err){setError(err.message);}finally{setLoading(false);}};
   useEffect(()=>{load();if(!supabaseClient)return;const channel=supabaseClient.channel("feed-posts").on("postgres_changes",{event:"*",schema:"public",table:"posts"},load).subscribe();return()=>supabaseClient.removeChannel(channel);},[]);
-  return <div className="motion-in"><div className="page-head"><h2>Community feed</h2><p>See what students are building, sharing and looking for.</p></div><div className="list">{loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):error?<EmptyState icon="feed" title="Unable to load feed" body={error}/>:posts.length?posts.map(post=><div className="feed-item" key={post.id}><Avatar name={post.profiles?.full_name||"Student"} photo={post.profiles?.avatar_url} size={40}/><div><b>{post.profiles?.full_name||"Student"}{post.profiles?.is_verified&&<VerifiedBadge/>}</b><div className="fi-body">{post.body}</div><div className="fi-meta">{post.communities&&<button className="cta-secondary" onClick={()=>onOpen(post.communities)}>{post.communities.name}</button>} Ã‚Â· {new Date(post.created_at).toLocaleString()}</div></div></div>):<EmptyState icon="feed" title="Your feed is empty" body="Join a community or create the first post."/>}</div></div>;
+  return <div className="motion-in"><div className="page-head"><h2>Community feed</h2><p>See what students are building, sharing and looking for.</p></div><div className="list">{loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):error?<EmptyState icon="feed" title="Unable to load feed" body={error}/>:posts.length?posts.map(post=><div className="feed-item" key={post.id}><Avatar name={post.profiles?.full_name||"Student"} photo={post.profiles?.avatar_url} size={40}/><div><b>{post.profiles?.full_name||"Student"}{post.profiles?.is_verified&&<VerifiedBadge/>}</b><div className="fi-body">{post.body}</div><div className="fi-meta">{post.communities&&<button className="cta-secondary" onClick={()=>onOpen(post.communities)}>{post.communities.name}</button>} · {new Date(post.created_at).toLocaleString()}</div></div></div>):<EmptyState icon="feed" title="Your feed is empty" body="Join a community or create the first post."/>}</div></div>;
 }
 
 function Notifications({refreshKey=0,onOpenProfile}){
@@ -1079,7 +1460,7 @@ function Notifications({refreshKey=0,onOpenProfile}){
   useEffect(()=>{load();},[refreshKey]);
   const markRead=async item=>{if(!item.read_at){await requireClient().from("notifications").update({read_at:new Date().toISOString()}).eq("id",item.id);setItems(items.map(current=>current.id===item.id?{...current,read_at:new Date().toISOString()}:current));}};
   const openActor=async item=>{await markRead(item);if(!item.actor_id||!onOpenProfile)return;const {data,error}=await requireClient().rpc("get_profile_for_view",{target_user_id:item.actor_id});if(error){setError(error.message||"Unable to open this profile.");return;}if(data?.[0])onOpenProfile(normalizeProfile(data[0]));};
-  return <div className="motion-in"><div className="page-head"><h2>Notifications</h2><p>Stay up to date with your Boopa activity.</p></div>{loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):error?<EmptyState icon="bell" title="Unable to load notifications" body={error}/>:items.length?<div className="list">{items.map(item=><div className="row-item" key={item.id} onClick={()=>openActor(item)} style={{opacity:item.read_at?0.7:1,cursor:item.actor_id?"pointer":"default"}}><Avatar name={item.actor?.full_name||"Boopa"} photo={item.actor?.avatar_url} size={40}/><div className="row-text"><div className="row-title">{item.type==="friend_request"?"Friend request":item.type==="message"?"New message":"Connection update"}{item.actor?.full_name&&<> Ã‚Â· {item.actor.full_name}{item.actor.is_verified&&<VerifiedBadge/>}</>}</div><div className="row-sub">{item.message} Ã‚Â· {new Date(item.created_at).toLocaleString()}</div></div></div>)}</div>:<EmptyState icon="bell" title="No notifications yet" body="Friend requests and important updates will appear here."/>}</div>;
+  return <div className="motion-in"><div className="page-head"><h2>Notifications</h2><p>Stay up to date with your Boopa activity.</p></div>{loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):error?<EmptyState icon="bell" title="Unable to load notifications" body={error}/>:items.length?<div className="list">{items.map(item=><div className="row-item" key={item.id} onClick={()=>openActor(item)} style={{opacity:item.read_at?0.7:1,cursor:item.actor_id?"pointer":"default"}}><Avatar name={item.actor?.full_name||"Boopa"} photo={item.actor?.avatar_url} size={40}/><div className="row-text"><div className="row-title">{item.type==="friend_request"?"Friend request":item.type==="message"?"New message":"Connection update"}{item.actor?.full_name&&<> · {item.actor.full_name}{item.actor.is_verified&&<VerifiedBadge/>}</>}</div><div className="row-sub">{item.message} · {new Date(item.created_at).toLocaleString()}</div></div></div>)}</div>:<EmptyState icon="bell" title="No notifications yet" body="Friend requests and important updates will appear here."/>}</div>;
 }
 
 function Verification({profile,isVerified,status,onRefresh,onBack,onCompleted}){
@@ -1102,13 +1483,13 @@ function Verification({profile,isVerified,status,onRefresh,onBack,onCompleted}){
       if(data.already_verified){await onRefresh();setMessage("Your payment is already verified.");setMessageType("success");setBusy(false);return;}
       const popup=new PaystackPop();
       if(!data.access_code||!data.authorization_url||!data.reference) throw new Error("Paystack did not return a valid checkout response.");
-      popup.resumeTransaction(data.access_code,{onSuccess:async(transaction)=>{try{setMessage("Payment received. Confirming your subscriptionÃ¢â‚¬Â¦");setMessageType("");const reference=transaction?.reference||data.reference;if(!reference)throw new Error("Payment could not be verified. Please try again.");const confirmation=await fetch(paymentUrl("verify-verification")+"?reference="+encodeURIComponent(reference),{method:"GET",headers:await authHeaders()});const result=await confirmation.json().catch(()=>({}));if(!confirmation.ok)throw new Error(result.error||"Payment could not be verified. Please try again.");await onRefresh();setMessage("Payment successful! Your profile is now verified.");setMessageType("success");setBusy(false);if(onCompleted)setTimeout(onCompleted,800);}catch(error){console.error("Boopa payment confirmation failed:",error);setMessage(error?.message==="Failed to fetch"?"Payment service is unavailable. Please try again.":error.message||"Payment could not be verified. Please try again.");setMessageType("error");setBusy(false);}},onCancel:async()=>{await cancel(data.reference);}});
+      popup.resumeTransaction(data.access_code,{onSuccess:async(transaction)=>{try{setMessage("Payment received. Confirming your subscription…");setMessageType("");const reference=transaction?.reference||data.reference;if(!reference)throw new Error("Payment could not be verified. Please try again.");const confirmation=await fetch(paymentUrl("verify-verification")+"?reference="+encodeURIComponent(reference),{method:"GET",headers:await authHeaders()});const result=await confirmation.json().catch(()=>({}));if(!confirmation.ok)throw new Error(result.error||"Payment could not be verified. Please try again.");await onRefresh();setMessage("Payment successful! Your profile is now verified.");setMessageType("success");setBusy(false);if(onCompleted)setTimeout(onCompleted,800);}catch(error){console.error("Boopa payment confirmation failed:",error);setMessage(error?.message==="Failed to fetch"?"Payment service is unavailable. Please try again.":error.message||"Payment could not be verified. Please try again.");setMessageType("error");setBusy(false);}},onCancel:async()=>{await cancel(data.reference);}});
     }catch(error){console.error("PAYMENT_BACKEND_ERROR",{message:error?.message||"unknown"});console.error("Boopa verification initialization failed:",error);setMessage(error?.message==="Failed to fetch"?"Payment service is unavailable. Please try again.":error.message||"Unable to start payment. Please try again.");setMessageType("error");setBusy(false);}
   };
   const cancel=async(reference)=>{setBusy(true);setMessage("");setMessageType("");try{const response=await fetch(paymentUrl("cancel"),{method:"POST",headers:{"Content-Type":"application/json",...await authHeaders()},body:JSON.stringify(reference?{reference}:{})});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||"Unable to cancel your subscription.");await onRefresh();setMessage("Payment cancelled. You can start again.");setMessageType("success");}catch(error){setMessage(error.message||"Unable to cancel your subscription.");setMessageType("error");}finally{setBusy(false);}};
   const resume=()=>{if(status?.pending_payment?.authorization_url)window.open(status.pending_payment.authorization_url,"_blank","noopener,noreferrer");else setMessage("This payment cannot be resumed. Start a new payment.");};
   const startNew=async()=>{if(status?.pending_payment?.reference)await cancel(status.pending_payment.reference);await subscribe();};
-  return <div className="motion-in"><div className="row-back"><button className="back-btn" onClick={onBack} aria-label="Back"><Icon name="arrow-left" size={18}/></button><div><h2>Get Verified</h2><p>Build trust and stand out on Boopa.</p></div></div><div className="verification-card"><h3><VerifiedBadge/> Boopa Verified</h3><p>Get a blue verification badge on your profile and show other students that your account has an active verification subscription.</p><ul><li>Blue verification badge</li><li>More trust when connecting with students</li><li>Verification status checked automatically</li><li>Verified badge appears on your profile</li></ul><div className="info-row"><span>Price</span><b>Ã¢â€šÂ¦200 / month</b></div><div className="info-row"><span>Plan</span><b>Monthly subscription</b></div>{isVerified?<><div className="verification-status success">You are already verified.</div><button className="cta-secondary" onClick={()=>cancel()} disabled={busy}>{busy?"ProcessingÃ¢â‚¬Â¦":"Cancel subscription"}</button></>:status?.status==="pending"?<><div className="verification-status">A payment is waiting for completion.</div><button className="submit-btn" onClick={resume} disabled={busy}>Resume payment</button><button className="cta-secondary" onClick={startNew} disabled={busy}>Start new payment</button></>:<button className="submit-btn" onClick={subscribe} disabled={busy}>{busy?"Opening secure paymentÃ¢â‚¬Â¦":"Subscribe for Ã¢â€šÂ¦200/month"}</button>}{status&&status.error&&<div className="verification-status error">{status.error}</div>}{message&&<div className={"verification-status "+messageType}>{message}</div>}</div></div>;
+  return <div className="motion-in"><div className="row-back"><button className="back-btn" onClick={onBack} aria-label="Back"><Icon name="arrow-left" size={18}/></button><div><h2>Get Verified</h2><p>Build trust and stand out on Boopa.</p></div></div><div className="verification-card"><h3><VerifiedBadge/> Boopa Verified</h3><p>Get a blue verification badge on your profile and show other students that your account has an active verification subscription.</p><ul><li>Blue verification badge</li><li>More trust when connecting with students</li><li>Verification status checked automatically</li><li>Verified badge appears on your profile</li></ul><div className="info-row"><span>Price</span><b>₦200 / month</b></div><div className="info-row"><span>Plan</span><b>Monthly subscription</b></div>{isVerified?<><div className="verification-status success">You are already verified.</div><button className="cta-secondary" onClick={()=>cancel()} disabled={busy}>{busy?"Processing…":"Cancel subscription"}</button></>:status?.status==="pending"?<><div className="verification-status">A payment is waiting for completion.</div><button className="submit-btn" onClick={resume} disabled={busy}>Resume payment</button><button className="cta-secondary" onClick={startNew} disabled={busy}>Start new payment</button></>:<button className="submit-btn" onClick={subscribe} disabled={busy}>{busy?"Opening secure payment…":"Subscribe for ₦200/month"}</button>}{status&&status.error&&<div className="verification-status error">{status.error}</div>}{message&&<div className={"verification-status "+messageType}>{message}</div>}</div></div>;
 }
 
 function SocialProfile({profile,isOwner,isVerified,onBack,onEdit,onLogout,onVerify,friendStatus,onAddFriend,onRespond,onMessage,onConnect,number,message,pushState,onTogglePush,pushBusy}){
@@ -1117,7 +1498,7 @@ function SocialProfile({profile,isOwner,isVerified,onBack,onEdit,onLogout,onVeri
   const loadFriends=async()=>{try{const client=requireClient();const {data,error:queryError}=await client.from("friend_requests").select("sender_id,receiver_id").eq("status","accepted").or("sender_id.eq."+profile.id+",receiver_id.eq."+profile.id);if(queryError)throw queryError;const ids=Array.from(new Set((data||[]).map(row=>row.sender_id===profile.id?row.receiver_id:row.sender_id)));if(!ids.length){setFriends([]);return;}const {data:people,error:peopleError}=await client.from("public_profiles").select("id,full_name,university,department,level,avatar_url,is_verified,verification_status").in("id",ids).order("full_name");if(peopleError)throw peopleError;setFriends((people||[]).map(normalizeProfile));}catch(err){setError(err.message||"Unable to load friends.");}finally{setLoading(false);}};
   useEffect(()=>{loadFriends();if(!supabaseClient)return;const channel=supabaseClient.channel("profile-friends-"+profile.id).on("postgres_changes",{event:"*",schema:"public",table:"friend_requests"},payload=>{const row=payload.new||payload.old||{};if(row.sender_id===profile.id||row.receiver_id===profile.id)loadFriends();}).subscribe();return()=>supabaseClient.removeChannel(channel);},[profile.id]);
   useEffect(()=>{const update=()=>setInstallAvailable(canInstallBoopa());const result=event=>setInstallResult(event.detail==="accepted"?"Boopa was added to your phone.":"");window.addEventListener("boopa-install-availability",update);window.addEventListener("boopa-install-result",result);window.addEventListener("appinstalled",update);return()=>{window.removeEventListener("boopa-install-availability",update);window.removeEventListener("boopa-install-result",result);window.removeEventListener("appinstalled",update);};},[]);
-  return <div className="motion-in social-profile">{onBack&&<div className="row-back"><button className="back-btn" onClick={onBack} aria-label="Back"><Icon name="arrow-left" size={18}/></button><h2>Profile</h2></div>}<section className="social-profile-head"><Avatar name={profile.full_name} photo={profile.avatar_url} size={112}/><h2>{profile.full_name}{isVerified&&<VerifiedBadge/>}</h2><div className="social-profile-sub">{profile.university||"Boopa student"}{profile.level?` Ã‚Â· ${profile.level} Level`:""}</div></section><div className="social-profile-stats"><button className="social-profile-stat" onClick={()=>setShowFriends(value=>!value)}><strong>{friends.length}</strong><span>{friends.length===1?"Friend":"Friends"}</span></button></div>{profile.bio&&<p className="social-profile-bio">{profile.bio}</p>}<div className="social-profile-actions">{isOwner?<><button className="submit-btn" onClick={onEdit}>Edit Profile</button>{onVerify&&<button className="cta-secondary" onClick={onVerify}>Get Verified</button>}</>:friendStatus==="accepted"?<>{onMessage&&<button className="submit-btn" onClick={()=>onMessage(profile)}>Message</button>}{number&&onConnect&&<button className="wa-btn" onClick={onConnect}><Icon name="whatsapp" size={19}/> WhatsApp</button>}</>:friendStatus==="received"?<button className="submit-btn" onClick={()=>onRespond("accepted")}>Accept</button>:<button className="submit-btn" onClick={onAddFriend} disabled={friendStatus==="sent"||friendStatus==="loading"}>{friendStatus==="sent"?"Pending":"Add Friend"}</button>}</div>{message&&<div className="verification-status">{message}</div>}<section className="social-profile-section"><h3>About</h3><div className="social-profile-info"><div className="info-row"><span>University</span><b>{profile.university||"Not added"}</b></div><div className="info-row"><span>Department</span><b>{profile.department||"Not added"}</b></div><div className="info-row"><span>Level</span><b>{profile.level?profile.level+" Level":"Not added"}</b></div>{isOwner&&<div className="info-row"><span>WhatsApp</span><b>{profile.number}</b></div>}</div></section>{isOwner&&pushState&&  <div className="push-setting"><div><b>Phone notifications</b><p>Receive Boopa alerts on this phone.</p>{pushState.status==="BLOCKED"&&<small className="muted">Notifications are blocked. Enable them in your browser or phone settings.</small>}</div><button type="button" className={"push-toggle "+(pushState.enabled?"on":"")} onClick={onTogglePush} disabled={pushBusy||pushState.toggleDisabled} aria-label={pushState.enabled?"Turn phone notifications off":"Enable phone notifications"} aria-pressed={pushState.enabled}><span/></button>  </div>}{isOwner&&!isStandalonePwa()&&(installAvailable||isIosSafari())&&<div className="pwa-install"><b>Install Boopa</b>{installAvailable?<><p>Add Boopa to your phone for quick access.</p><button className="cta-secondary" onClick={async()=>{await installBoopa();setInstallAvailable(false);}}>Install Boopa</button></>:<><p>Use your browser's Share button, then choose Add to Home Screen.</p><ol className="pwa-install-guide"><li>Tap the Share button in Safari.</li><li>Select Ã¢â‚¬Å“Add to Home ScreenÃ¢â‚¬Â.</li><li>Tap Ã¢â‚¬Å“AddÃ¢â‚¬Â.</li></ol></>}{installResult&&<p className="verification-status success">{installResult}</p>}</div>}{showFriends&&<section className="friends-panel"><h3>Friends</h3>{loading?<div className="skeleton"/>:error?<div className="verification-status error">{error}</div>:friends.length?friends.map(friend=><div className="row-item" key={friend.id}><Avatar name={friend.full_name} photo={friend.avatar_url} size={40}/><div className="row-text"><div className="row-title">{friend.full_name}{friend.isVerified&&<VerifiedBadge/>}</div><div className="row-sub">{friend.university} Ã‚Â· {friend.department} Ã‚Â· {friend.level} Level</div></div></div>):<div className="verification-status">No accepted connections yet.</div>}</section>}{isOwner&&<button className="submit-btn" onClick={onLogout} style={{marginTop:20}}>Log out</button>}</div>;
+  return <div className="motion-in social-profile">{onBack&&<div className="row-back"><button className="back-btn" onClick={onBack} aria-label="Back"><Icon name="arrow-left" size={18}/></button><h2>Profile</h2></div>}<section className="social-profile-head"><Avatar name={profile.full_name} photo={profile.avatar_url} size={112}/><h2>{profile.full_name}{isVerified&&<VerifiedBadge/>}</h2><div className="social-profile-sub">{profile.university||"Boopa student"}{profile.level?` · ${profile.level} Level`:""}</div></section><div className="social-profile-stats"><button className="social-profile-stat" onClick={()=>setShowFriends(value=>!value)}><strong>{friends.length}</strong><span>{friends.length===1?"Friend":"Friends"}</span></button></div>{profile.bio&&<p className="social-profile-bio">{profile.bio}</p>}<div className="social-profile-actions">{isOwner?<><button className="submit-btn" onClick={onEdit}>Edit Profile</button>{onVerify&&<button className="cta-secondary" onClick={onVerify}>Get Verified</button>}</>:friendStatus==="accepted"?<>{onMessage&&<button className="submit-btn" onClick={()=>onMessage(profile)}>Message</button>}{number&&onConnect&&<button className="wa-btn" onClick={onConnect}><Icon name="whatsapp" size={19}/> WhatsApp</button>}</>:friendStatus==="received"?<button className="submit-btn" onClick={()=>onRespond("accepted")}>Accept</button>:<button className="submit-btn" onClick={onAddFriend} disabled={friendStatus==="sent"||friendStatus==="loading"}>{friendStatus==="sent"?"Pending":"Add Friend"}</button>}</div>{message&&<div className="verification-status">{message}</div>}<section className="social-profile-section"><h3>About</h3><div className="social-profile-info"><div className="info-row"><span>University</span><b>{profile.university||"Not added"}</b></div><div className="info-row"><span>Department</span><b>{profile.department||"Not added"}</b></div><div className="info-row"><span>Level</span><b>{profile.level?profile.level+" Level":"Not added"}</b></div>{isOwner&&<div className="info-row"><span>WhatsApp</span><b>{profile.number}</b></div>}</div></section>{isOwner&&pushState&&  <div className="push-setting"><div><b>Phone notifications</b><p>Receive Boopa alerts on this phone.</p>{pushState.status==="BLOCKED"&&<small className="muted">Notifications are blocked. Enable them in your browser or phone settings.</small>}</div><button type="button" className={"push-toggle "+(pushState.enabled?"on":"")} onClick={onTogglePush} disabled={pushBusy||pushState.toggleDisabled} aria-label={pushState.enabled?"Turn phone notifications off":"Enable phone notifications"} aria-pressed={pushState.enabled}><span/></button>  </div>}{isOwner&&!isStandalonePwa()&&(installAvailable||isIosSafari())&&<div className="pwa-install"><b>Install Boopa</b>{installAvailable?<><p>Add Boopa to your phone for quick access.</p><button className="cta-secondary" onClick={async()=>{await installBoopa();setInstallAvailable(false);}}>Install Boopa</button></>:<><p>Use your browser's Share button, then choose Add to Home Screen.</p><ol className="pwa-install-guide"><li>Tap the Share button in Safari.</li><li>Select “Add to Home Screen”.</li><li>Tap “Add”.</li></ol></>}{installResult&&<p className="verification-status success">{installResult}</p>}</div>}{showFriends&&<section className="friends-panel"><h3>Friends</h3>{loading?<div className="skeleton"/>:error?<div className="verification-status error">{error}</div>:friends.length?friends.map(friend=><div className="row-item" key={friend.id}><Avatar name={friend.full_name} photo={friend.avatar_url} size={40}/><div className="row-text"><div className="row-title">{friend.full_name}{friend.isVerified&&<VerifiedBadge/>}</div><div className="row-sub">{friend.university} · {friend.department} · {friend.level} Level</div></div></div>):<div className="verification-status">No accepted connections yet.</div>}</section>}{isOwner&&<button className="submit-btn" onClick={onLogout} style={{marginTop:20}}>Log out</button>}</div>;
 }
 
 function Profile({profile,onLogout,onSave,onAvatarSaved,isVerified,onOpenVerification}){
@@ -1129,7 +1510,7 @@ function Profile({profile,onLogout,onSave,onAvatarSaved,isVerified,onOpenVerific
   const save=async e=>{e.preventDefault();setSaveError("");setSaving(true);try{await onSave(draft);setEditing(false);}catch(error){setSaveError(error?.message||"We could not save your profile. Please try again.");}finally{setSaving(false);};};
   const uploadAvatar=async e=>{const file=e.target.files?.[0];if(!file)return;console.log("AVATAR_UPLOAD_STARTED");setAvatarError("");const validTypes=["image/jpeg","image/jpg","image/png","image/webp"];if(!validTypes.includes(file.type)||file.size>5*1024*1024){setAvatarError("Please select a JPG, PNG, or WebP image under 5MB.");return;}console.log("FILE_SELECTED",{type:file.type,size:file.size});console.log("FILE_VALIDATION_PASSED");setAvatarPreview(URL.createObjectURL(file));setUploading(true);try{const client=requireClient();const {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError||!sessionData.session){setAvatarError("Please log in again to upload a profile picture.");return;}console.log("USER_AUTHENTICATED");const safeName=file.name.toLowerCase().replace(/[^a-z0-9._-]/g,"_");const path=profile.id+"/"+Date.now()+"-"+safeName;console.log("STORAGE_UPLOAD_STARTED",{bucket:"avatars",path});const uploaded=await client.storage.from("avatars").upload(path,file,{contentType:file.type==="image/jpg"?"image/jpeg":file.type,upsert:false});console.log("STORAGE_UPLOAD_RESULT",{path,error:uploaded.error?.message||null});if(uploaded.error){if(uploaded.error.message?.toLowerCase().includes("bucket"))throw new Error("Profile picture storage is not configured correctly.");if(uploaded.error.statusCode==="403"||uploaded.error.message?.toLowerCase().includes("permission"))throw new Error("You don't have permission to upload this image.");throw uploaded.error;}const url=client.storage.from("avatars").getPublicUrl(path).data.publicUrl;if(!url)throw new Error("Profile picture storage is not configured correctly.");console.log("AVATAR_URL_CREATED");console.log("PROFILE_UPDATE_STARTED",{profile_id:profile.id});const {data:updated,error:profileError}=await client.from(PROFILE_TABLE).update({avatar_url:url}).eq("id",sessionData.session.user.id).select("id,full_name,email,university,department,level,avatar_url,bio,is_verified,verification_status,created_at,updated_at").single();console.log("PROFILE_UPDATE_RESULT",{success:!profileError,error:profileError?.message||null});if(profileError)throw new Error("Your image uploaded, but your profile could not be updated.");if(onAvatarSaved)onAvatarSaved(normalizeProfile({...updated,number:profile.number||""}));setAvatarPreview(url);}catch(error){console.error("Boopa avatar upload failed:",{message:error?.message,code:error?.code,status:error?.status});setAvatarPreview(profile.avatar_url||"");setAvatarError(error?.message||"Profile picture upload failed. Please try again.");}finally{setUploading(false);}};
   const togglePush=async()=>{if(pushBusy)return;console.debug("[Boopa Notifications] Toggle clicked");console.debug("[Boopa Notifications] Current state:",pushState.enabled?"ON":"OFF");setPushBusy(true);setAvatarError("");try{const result=await setPushEnabled(profile.id,!pushState.enabled);setPushState(result);if(result.enabled)console.debug("[Boopa Notifications] Notifications enabled");if(!result.enabled&&pushState.enabled)console.debug("[Boopa Notifications] Notifications disabled");if(result.message)setAvatarError(result.message);}catch(error){console.error("[Boopa Notifications] Toggle failed:",error);setAvatarError("Unable to update notification settings. Please try again.");}finally{setPushBusy(false);}};
-  return <div className="profile-card"><div className="profile-pfp"><Avatar name={profile.full_name} photo={avatarPreview} size={88}/><input ref={avatarInputRef} id="profile-avatar" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onChange={uploadAvatar} disabled={uploading} style={{display:"none"}}/><label htmlFor="profile-avatar" className="cta-secondary">{uploading?"UploadingÃ¢â‚¬Â¦":"Change profile picture"}</label>{avatarError&&<p className="verification-status error">{avatarError}</p>}<h2>{profile.full_name}{isVerified&&<VerifiedBadge/>}</h2><div className="department">{profile.department}</div><div className="university">{profile.university}</div></div>{editing?<form className="edit-fields" onSubmit={save}><div className="field"><label htmlFor="edit-name">Name</label><input id="edit-name" value={draft.full_name} onChange={update("full_name")} required /></div><div className="field"><label htmlFor="edit-email">Email for billing</label><input id="edit-email" type="email" value={draft.email||""} onChange={update("email")} placeholder="you@example.com" required /></div><div className="field"><label htmlFor="edit-university">University</label><input id="edit-university" value={draft.university} onChange={update("university")} required /></div><div className="field"><label htmlFor="edit-department">Department</label><input id="edit-department" value={draft.department} onChange={update("department")} required /></div><div className="field"><label htmlFor="edit-level">Level</label><select id="edit-level" value={draft.level} onChange={update("level")} required>{LEVELS.map(item=><option key={item} value={item}>{item} Level</option>)}</select></div><div className="field"><label htmlFor="edit-bio">Bio</label><input id="edit-bio" value={draft.bio||""} onChange={update("bio")} /></div>{saveError&&<p className="verification-status error">{saveError}</p>}<button className="submit-btn" type="submit" disabled={saving}>{saving?"SavingÃ¢â‚¬Â¦":"Save changes"}</button></form>:<><div className="info-row"><span>Level</span><b>{profile.level} Level</b></div><div className="info-row"><span>WhatsApp</span><b>{profile.number}</b></div><div className="verification-card"><h3><VerifiedBadge/> Get Verified</h3><p>Build trust and stand out on Boopa.</p><button className="submit-btn" onClick={onOpenVerification}>Get Verified</button></div><div className="push-setting"><div><b>Phone notifications</b><p>Get Boopa alerts on this phone for messages, friend requests and other activity.</p><p className="ios-push-hint">On iPhone, add Boopa to your Home Screen first, then enable phone notifications.</p>{pushState.message&&<p>{pushState.message}</p>}</div><button type="button" className={"push-toggle "+(pushState.enabled?"on":"")} onClick={togglePush} disabled={pushBusy||pushState.toggleDisabled} aria-label={pushState.enabled?"Turn phone notifications off":"Enable phone notifications"} aria-pressed={pushState.enabled} title={pushState.message||"Phone notifications"}><span/></button></div><button className="cta-secondary" onClick={()=>{setDraft(profile);setAvatarPreview(profile.avatar_url||"");setEditing(true);}} style={{marginTop:16}}>Edit profile</button></>}<button className="submit-btn" onClick={onLogout} style={{marginTop:20}}>Log out</button></div>;
+  return <div className="profile-card"><div className="profile-pfp"><Avatar name={profile.full_name} photo={avatarPreview} size={88}/><input ref={avatarInputRef} id="profile-avatar" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onChange={uploadAvatar} disabled={uploading} style={{display:"none"}}/><label htmlFor="profile-avatar" className="cta-secondary">{uploading?"Uploading…":"Change profile picture"}</label>{avatarError&&<p className="verification-status error">{avatarError}</p>}<h2>{profile.full_name}{isVerified&&<VerifiedBadge/>}</h2><div className="department">{profile.department}</div><div className="university">{profile.university}</div></div>{editing?<form className="edit-fields" onSubmit={save}><div className="field"><label htmlFor="edit-name">Name</label><input id="edit-name" value={draft.full_name} onChange={update("full_name")} required /></div><div className="field"><label htmlFor="edit-email">Email for billing</label><input id="edit-email" type="email" value={draft.email||""} onChange={update("email")} placeholder="you@example.com" required /></div><div className="field"><label htmlFor="edit-university">University</label><input id="edit-university" value={draft.university} onChange={update("university")} required /></div><div className="field"><label htmlFor="edit-department">Department</label><input id="edit-department" value={draft.department} onChange={update("department")} required /></div><div className="field"><label htmlFor="edit-level">Level</label><select id="edit-level" value={draft.level} onChange={update("level")} required>{LEVELS.map(item=><option key={item} value={item}>{item} Level</option>)}</select></div><div className="field"><label htmlFor="edit-bio">Bio</label><input id="edit-bio" value={draft.bio||""} onChange={update("bio")} /></div>{saveError&&<p className="verification-status error">{saveError}</p>}<button className="submit-btn" type="submit" disabled={saving}>{saving?"Saving…":"Save changes"}</button></form>:<><div className="info-row"><span>Level</span><b>{profile.level} Level</b></div><div className="info-row"><span>WhatsApp</span><b>{profile.number}</b></div><div className="verification-card"><h3><VerifiedBadge/> Get Verified</h3><p>Build trust and stand out on Boopa.</p><button className="submit-btn" onClick={onOpenVerification}>Get Verified</button></div><div className="push-setting"><div><b>Phone notifications</b><p>Get Boopa alerts on this phone for messages, friend requests and other activity.</p><p className="ios-push-hint">On iPhone, add Boopa to your Home Screen first, then enable phone notifications.</p>{pushState.message&&<p>{pushState.message}</p>}</div><button type="button" className={"push-toggle "+(pushState.enabled?"on":"")} onClick={togglePush} disabled={pushBusy||pushState.toggleDisabled} aria-label={pushState.enabled?"Turn phone notifications off":"Enable phone notifications"} aria-pressed={pushState.enabled} title={pushState.message||"Phone notifications"}><span/></button></div><button className="cta-secondary" onClick={()=>{setDraft(profile);setAvatarPreview(profile.avatar_url||"");setEditing(true);}} style={{marginTop:16}}>Edit profile</button></>}<button className="submit-btn" onClick={onLogout} style={{marginTop:20}}>Log out</button></div>;
 }
 
 function PersonProfile({student,onBack,onMessage}){
@@ -1153,12 +1534,12 @@ function Messages({target,onBack,profileId}){
   const formatDate=value=>{const date=new Date(value),today=new Date(),yesterday=new Date();yesterday.setDate(today.getDate()-1);if(date.toDateString()===today.toDateString())return "Today";if(date.toDateString()===yesterday.toDateString())return "Yesterday";return date.toLocaleDateString([], {month:"long",day:"numeric"});};
   const formatTime=value=>new Date(value).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
   const grouped=(item,index)=>index>0&&items[index-1].sender_id===item.sender_id&&new Date(item.created_at)-new Date(items[index-1].created_at)<300000;
-  const messageRows=items.flatMap((item,index)=>{const rows=[];if(index===0||formatDate(item.created_at)!==formatDate(items[index-1].created_at))rows.push(<div className="chat-date-separator" key={"date-"+item.id}>{formatDate(item.created_at)}</div>);rows.push(<div key={item.id} className={"chat-bubble-row "+(item.sender_id===target.id?"":"mine")+" "+(grouped(item,index)?"grouped":"")} onClick={()=>setReplyTo(item)} onDoubleClick={()=>setReactions(current=>({...current,[item.id]:current[item.id]?"":"Ã¢ÂÂ¤Ã¯Â¸Â"}))} title="Tap to reply, double tap to react"><div className="chat-bubble">{item.reply_to&&<div className="chat-reply"><b>{item.reply_to.sender_name}</b>{item.reply_to.content}</div>}<div>{item.content}</div><div className="chat-time">{formatTime(item.created_at)}{item.sender_id!==target.id&&<span className="chat-meta"><span className="chat-ticks" aria-label={item.is_read?"Read":"Delivered"}>{item.is_read?"Ã¢Å“â€œÃ¢Å“â€œ":"Ã¢Å“â€œ"}</span></span>}</div>{reactions[item.id]&&<span className="chat-reaction">{reactions[item.id]}</span>}</div></div>);return rows;});
-  return <div className="motion-in chat-shell"><div className="chat-head"><button className="back-btn" onClick={onBack} aria-label="Back">Ã¢â€ Â</button><Avatar name={target.full_name} photo={target.avatar_url} size={42}/><div className="chat-head-main"><h2>{target.full_name}</h2><div className="chat-status">Connected</div></div><div className="chat-head-actions"><button className="chat-head-action" type="button" aria-label="Video call">Ã¢â€”â€°</button><button className="chat-head-action" type="button" aria-label="Call">Ã¢Å’â€¢</button><button className="chat-head-action" type="button" aria-label="More options">Ã¢â€¹Â®</button></div></div><div ref={bodyRef} className="chat-body" onScroll={e=>{const el=e.currentTarget;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;}}>{loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):error?<EmptyState icon="feed" title="Unable to load messages" body={error}/>:items.length?messageRows:<div className="chat-empty"><Avatar name={target.full_name} photo={target.avatar_url} size={58}/><b>You and {target.full_name} are connected</b><div>Start a conversation Ã°Å¸â€˜â€¹</div></div>}</div>{replyTo&&<div className="chat-reply" style={{margin:"0 12px 0",borderTop:"1px solid var(--border)"}}><b>Replying to {replyTo.sender_id===target.id?target.full_name:"You"}</b>{replyTo.content}<button type="button" className="chat-head-action" onClick={()=>setReplyTo(null)} aria-label="Cancel reply">Ãƒâ€”</button></div>}<form className="chat-composer" onSubmit={send}><div className="chat-composer-pill"><button type="button" className="chat-composer-icon" onClick={()=>setText(value=>value+"Ã°Å¸ËœÅ ")} aria-label="Add emoji">Ã°Å¸ËœÅ </button><input value={text} onChange={e=>setText(e.target.value)} placeholder={"Message "+target.full_name+"Ã¢â‚¬Â¦"} aria-label="Message" onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();e.currentTarget.form.requestSubmit();}}}/><button type="button" className="chat-composer-icon" aria-label="Attach file">Ã¯Â¼â€¹</button><button type="button" className="chat-composer-icon" aria-label="Camera">Ã¢Å’Â¾</button></div><button className="chat-send-round" type="submit" disabled={sending||!text.trim()} aria-label={text.trim()?"Send message":"Record voice message"}>{text.trim()?"Ã¢Å¾Â¤":"Ã°Å¸Å½â„¢"}</button></form></div>;
+  const messageRows=items.flatMap((item,index)=>{const rows=[];if(index===0||formatDate(item.created_at)!==formatDate(items[index-1].created_at))rows.push(<div className="chat-date-separator" key={"date-"+item.id}>{formatDate(item.created_at)}</div>);rows.push(<div key={item.id} className={"chat-bubble-row "+(item.sender_id===target.id?"":"mine")+" "+(grouped(item,index)?"grouped":"")} onClick={()=>setReplyTo(item)} onDoubleClick={()=>setReactions(current=>({...current,[item.id]:current[item.id]?"":"❤️"}))} title="Tap to reply, double tap to react"><div className="chat-bubble">{item.reply_to&&<div className="chat-reply"><b>{item.reply_to.sender_name}</b>{item.reply_to.content}</div>}<div>{item.content}</div><div className="chat-time">{formatTime(item.created_at)}{item.sender_id!==target.id&&<span className="chat-meta"><span className="chat-ticks" aria-label={item.is_read?"Read":"Delivered"}>{item.is_read?"✓✓":"✓"}</span></span>}</div>{reactions[item.id]&&<span className="chat-reaction">{reactions[item.id]}</span>}</div></div>);return rows;});
+  return <div className="motion-in chat-shell"><div className="chat-head"><button className="back-btn" onClick={onBack} aria-label="Back">←</button><Avatar name={target.full_name} photo={target.avatar_url} size={42}/><div className="chat-head-main"><h2>{target.full_name}</h2><div className="chat-status">Connected</div></div><div className="chat-head-actions"><button className="chat-head-action" type="button" aria-label="Video call">▣</button><button className="chat-head-action" type="button" aria-label="Call">☎</button><button className="chat-head-action" type="button" aria-label="More options">⋮</button></div></div><div ref={bodyRef} className="chat-body" onScroll={e=>{const el=e.currentTarget;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;}}>{loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):error?<EmptyState icon="feed" title="Unable to load messages" body={error}/>:items.length?messageRows:<div className="chat-empty"><Avatar name={target.full_name} photo={target.avatar_url} size={58}/><b>You and {target.full_name} are connected</b><div>Start a conversation 👋</div></div>}</div>{replyTo&&<div className="chat-reply" style={{margin:"0 12px 0",borderTop:"1px solid var(--border)"}}><b>Replying to {replyTo.sender_id===target.id?target.full_name:"You"}</b>{replyTo.content}<button type="button" className="chat-head-action" onClick={()=>setReplyTo(null)} aria-label="Cancel reply">×</button></div>}<form className="chat-composer" onSubmit={send}><div className="chat-composer-pill"><button type="button" className="chat-composer-icon" onClick={()=>setText(value=>value+"😊")} aria-label="Add emoji">😊</button><input value={text} onChange={e=>setText(e.target.value)} placeholder={"Message "+target.full_name+"…"} aria-label="Message" onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();e.currentTarget.form.requestSubmit();}}}/><button type="button" className="chat-composer-icon" aria-label="Attach file">+</button><button type="button" className="chat-composer-icon" aria-label="Camera">📷</button></div><button className="chat-send-round" type="submit" disabled={sending||!text.trim()} aria-label={text.trim()?"Send message":"Record voice message"}>{text.trim()?"➤":"🎤"}</button></form></div>;
 }
 
 function App({profile,onLogout,theme,onToggleTheme}){
-  const [currentProfile,setCurrentProfile]=useState(profile); const [tab,setTab]=useState(()=>new URLSearchParams(window.location.search).get("open")==="notifications"?"notifications":"discover"); const [selected,setSelected]=useState(null); const [status,setStatus]=useState(null); const [notificationCount,setNotificationCount]=useState(0); const [notificationRefresh,setNotificationRefresh]=useState(0); const [notificationToast,setNotificationToast]=useState(""); const [offline,setOffline]=useState(!navigator.onLine);
+  const [currentProfile,setCurrentProfile]=useState(profile); const [tab,setTab]=useState(()=>new URLSearchParams(window.location.search).get("open")==="notifications"?"notifications":"discover"); const [selected,setSelected]=useState(null); const [status,setStatus]=useState(null); const [statusTagFilter,setStatusTagFilter]=useState(""); const [campusTagFilter,setCampusTagFilter]=useState(""); const [notificationCount,setNotificationCount]=useState(0); const [notificationRefresh,setNotificationRefresh]=useState(0); const [notificationToast,setNotificationToast]=useState(""); const [offline,setOffline]=useState(!navigator.onLine);
   useEffect(()=>{const online=()=>setOffline(false);const offlineState=()=>setOffline(true);window.addEventListener("online",online);window.addEventListener("offline",offlineState);return()=>{window.removeEventListener("online",online);window.removeEventListener("offline",offlineState);};},[]);
   useEffect(()=>{const viewport=window.visualViewport;if(!viewport)return;const updateViewport=()=>{const keyboardInset=Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop);document.documentElement.style.setProperty("--boopa-keyboard-inset",keyboardInset+"px");document.documentElement.style.setProperty("--boopa-bottom-nav-height",keyboardInset>80?"0px":"72px");};updateViewport();viewport.addEventListener("resize",updateViewport);viewport.addEventListener("scroll",updateViewport);return()=>{viewport.removeEventListener("resize",updateViewport);viewport.removeEventListener("scroll",updateViewport);document.documentElement.style.removeProperty("--boopa-keyboard-inset");document.documentElement.style.removeProperty("--boopa-bottom-nav-height");};},[]);
   useEffect(()=>{let active=true;(async()=>{try{const {data,error}=await requireClient().from(PROFILE_TABLE).select("id,full_name,email,university,department,level,avatar_url,bio,is_verified,verification_status,created_at,updated_at").eq("id",profile.id).single();if(error)throw error;if(active&&data)setCurrentProfile(normalizeProfile({...data,number:data.number||profile.number||""}));}catch(error){console.error("Boopa profile hydration failed:",{message:error?.message,code:error?.code,status:error?.status});try{const {data}=await requireClient().rpc("get_profile_for_view",{target_user_id:profile.id});if(active&&data?.[0])setCurrentProfile(normalizeProfile(data[0]));}catch(rpcError){console.error("Boopa profile fallback hydration failed:",rpcError);}}})();return()=>{active=false;};},[profile.id]);
@@ -1171,9 +1552,11 @@ function App({profile,onLogout,theme,onToggleTheme}){
   const isVerified=!!status&&status.status==="active";
   const saveProfile=async value=>{try{const updates={full_name:value.full_name?.trim(),university:value.university?.trim(),department:value.department?.trim(),level:String(value.level||"").replace(/\s*Level\s*$/i,"")||null,email:value.email?.trim()||null,bio:value.bio?.trim()||"",updated_at:new Date().toISOString()};const {data,error}=await requireClient().from(PROFILE_TABLE).update(updates).eq("id",currentProfile.id).select("id,full_name,email,university,department,level,avatar_url,bio,is_verified,verification_status,created_at,updated_at").single();if(error)throw error;if(!data)throw new Error("Your profile was not updated.");const saved=normalizeProfile({...data,number:data.number||currentProfile.number||""});setCurrentProfile(saved);const client=requireClient();await client.auth.updateUser({data:{full_name:saved.full_name,university:saved.university,department:saved.department,level:saved.level,avatar_url:saved.avatar_url,bio:saved.bio,email:saved.email}}).catch(error=>console.warn("Boopa auth metadata update failed:",error));return saved;}catch(error){console.error("Boopa profile update failed:",{message:error?.message,code:error?.code,status:error?.status});throw new Error(error?.message||"We could not save your profile. Please try again.");}};
   const openCommunity=community=>{setSelected({type:"community",value:community});setTab("communities")};
-  const content=selected?(selected.type==="person"?<PersonProfile student={selected.value} onBack={()=>setSelected(null)} onMessage={student=>setSelected({type:"messages",value:student})}/>:selected.type==="messages"?<Messages target={selected.value} profileId={currentProfile.id} onBack={()=>setSelected(null)}/>:<CommunityDetail community={selected.value} onBack={()=>setSelected(null)}/>):tab==="discover"?<Discover onPerson={student=>{if(student.id===profile.id){setTab("profile");return;}setSelected({type:"person",value:student});}}/>:tab==="communities"?<Communities onOpen={openCommunity}/>:tab==="feed"?<Feed onOpen={openCommunity}/>:tab==="notifications"?<Notifications refreshKey={notificationRefresh} onOpenProfile={student=>setSelected({type:"person",value:student})}/>:tab==="verification"?<Verification profile={currentProfile} isVerified={isVerified} status={status} onRefresh={refreshStatus} onBack={()=>setTab("profile")} onCompleted={()=>setTab("profile")}/>:<Profile profile={currentProfile} onLogout={onLogout} onSave={saveProfile} onAvatarSaved={saved=>setCurrentProfile(saved)} isVerified={isVerified} onOpenVerification={()=>setTab("verification")}/>;
-  const nav=[{id:"discover",icon:"compass",label:"Discover"},{id:"communities",icon:"users",label:"Communities"},{id:"feed",icon:"feed",label:"Feed"},{id:"notifications",icon:"bell",label:"Alerts"},{id:"profile",icon:"user",label:"Profile"}];
-  return <div className="app">{offline&&<div className="offline-banner">You're offline. Some features require an internet connection.</div>}{notificationToast&&<div className="verification-status success" style={{position:"fixed",top:16,left:16,right:16,zIndex:20,textAlign:"center"}}>{notificationToast}</div>}<header className="app-top"><Wordmark/><div style={{marginLeft:"auto",display:"flex",gap:8}}><button type="button" className="back-btn theme-toggle" aria-label={theme==="dark"?"Switch to light theme":"Switch to dark theme"} title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={onToggleTheme}><Icon name={theme==="dark"?"sun":"moon"} size={20}/></button><button className="back-btn" aria-label="Log out" onClick={onLogout}><Icon name="logout" size={17}/></button></div></header><main className={"app-content "+(selected?.type==="messages"?"chat-mode":"")}>{content}</main><nav className="bottom-nav">{nav.map(item=><button key={item.id} className={tab===item.id&&!selected?"active":""} onClick={()=>{setSelected(null);setTab(item.id);if(item.id==="notifications"){setNotificationCount(0);setBoopaAppBadge(0);}}}><Icon name={item.icon} size={19}/>{item.label}{item.id==="notifications"&&notificationCount>0&&<span style={{marginLeft:4,fontSize:11,fontWeight:700}}>{notificationCount}</span>}</button>)}</nav></div>;
+  const openStatusHashtag=tag=>{setStatusTagFilter(tag);setTab("discover");setSelected(null);};
+  const openCampusHashtag=tag=>{setCampusTagFilter(tag);setTab("campus");setSelected(null);};
+  const content=selected?(selected.type==="person"?<PersonProfile student={selected.value} onBack={()=>setSelected(null)} onMessage={student=>setSelected({type:"messages",value:student})}/>:selected.type==="messages"?<Messages target={selected.value} profileId={currentProfile.id} onBack={()=>setSelected(null)}/>:<CommunityDetail community={selected.value} onBack={()=>setSelected(null)}/>):tab==="discover"?<Discover profile={currentProfile} statusTagFilter={statusTagFilter} onStatusHashtag={openStatusHashtag} onPerson={student=>{if(student.id===profile.id){setTab("profile");return;}setSelected({type:"person",value:student});}}/>:tab==="campus"?<CampusTrending profile={currentProfile} filter={campusTagFilter} onHashtag={openCampusHashtag}/>:tab==="communities"?<Communities onOpen={openCommunity}/>:tab==="feed"?<Feed onOpen={openCommunity}/>:tab==="notifications"?<Notifications refreshKey={notificationRefresh} onOpenProfile={student=>setSelected({type:"person",value:student})}/>:tab==="verification"?<Verification profile={currentProfile} isVerified={isVerified} status={status} onRefresh={refreshStatus} onBack={()=>setTab("profile")} onCompleted={()=>setTab("profile")}/>:<Profile profile={currentProfile} onLogout={onLogout} onSave={saveProfile} onAvatarSaved={saved=>setCurrentProfile(saved)} isVerified={isVerified} onOpenVerification={()=>setTab("verification")}/>;
+  const nav=[{id:"discover",icon:"compass",label:"Discover"},{id:"communities",icon:"users",label:"Communities"},{id:"feed",icon:"feed",label:"Feed"},{id:"campus",icon:"feed",label:"Campus"},{id:"notifications",icon:"bell",label:"Alerts"},{id:"profile",icon:"user",label:"Profile"}];
+  return <div className="app">{offline&&<div className="offline-banner">You're offline. Some features require an internet connection.</div>}{notificationToast&&<div className="verification-status success" style={{position:"fixed",top:16,left:16,right:16,zIndex:20,textAlign:"center"}}>{notificationToast}</div>}<header className="app-top"><Wordmark/><div style={{marginLeft:"auto",display:"flex",gap:8}}><button type="button" className="back-btn theme-toggle" aria-label={theme==="dark"?"Switch to light theme":"Switch to dark theme"} title={theme==="dark"?"Switch to light theme":"Switch to dark theme"} onClick={onToggleTheme}><Icon name={theme==="dark"?"sun":"moon"} size={20}/></button><button className="back-btn" aria-label="Log out" onClick={onLogout}><Icon name="logout" size={17}/></button></div></header><main className={"app-content "+(selected?.type==="messages"?"chat-mode":"")}>{content}</main><nav className="bottom-nav">{nav.map(item=><button key={item.id} aria-label={item.id==="campus"?"Campus Trending":item.label} className={tab===item.id&&!selected?"active":""} onClick={()=>{setSelected(null);setTab(item.id);if(item.id==="notifications"){setNotificationCount(0);setBoopaAppBadge(0);}}}><Icon name={item.icon} size={19}/>{item.label}{item.id==="notifications"&&notificationCount>0&&<span style={{marginLeft:4,fontSize:11,fontWeight:700}}>{notificationCount}</span>}</button>)}</nav></div>;
 }
 
 function Root(){

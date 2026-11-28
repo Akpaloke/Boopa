@@ -122,7 +122,7 @@ SUPABASE_URL=https://uhjezsadlbtrapiyzqrt.supabase.co
 SUPABASE_PUBLISHABLE_KEY=<existing publishable key>
 SUPABASE_SERVICE_ROLE_KEY=<server-only Supabase service role key>
 PAYSTACK_SECRET_KEY=<server-only Paystack secret key>
-PAYSTACK_PLAN_CODE=PLN_7g6114sm1lj3pr2
+PAYSTACK_PLAN_CODE=PLN_wr6p28z1zstqalb
 ```
 
 `SUPABASE_PUBLISHABLE_KEY` must be configured in the Vercel Production
@@ -136,3 +136,24 @@ Configure Paystack's webhook URL as:
 ```text
 https://boopa-con.vercel.app/api/payments/paystack-webhook
 ```
+
+## Student statuses and Campus Trending
+
+The migration `supabase/migrations/202611280100_statuses_campus_trending.sql`
+adds the status and campus-post tables, hashtag arrays, reactions, reports,
+RLS policies, and a private `boopa-social-media` Storage bucket. Review it and
+apply it to the Supabase project before deploying the updated frontend. Do not
+run it against another project: Campus Trending access is enforced against the
+university stored on each signed-in student's existing `profiles` row.
+
+The migration sets the bucket limit to 25 MiB and allows JPEG, PNG, WebP, MP4,
+and WebM. `config.js` exposes `socialMediaMaxBytes` and
+`socialVideoMaxSeconds` for lower client-side limits; the configured values
+must not exceed 25 MiB and 60 seconds respectively unless the migration's
+bucket and database constraints are deliberately changed as well. Media
+downloads use authenticated Storage requests, so keep the bucket private.
+
+Status expiration is enforced by the database: `expires_at` is generated from
+`created_at` plus 24 hours, and RLS only exposes active statuses and their
+media. Expired records and unreferenced media are retained for now; no
+scheduled cleanup or deployment is included.
