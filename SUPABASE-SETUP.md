@@ -30,13 +30,16 @@ Boopa, where they can choose and confirm a new password.
 Boopa now uses native browser Web Push with VAPID instead of OneSignal.
 The app registers its own service worker, subscribes through the browser Push API,
 and stores each device subscription in `public.push_subscriptions`.
+The subscription controls are in the Alerts page; in-app Alerts continue to
+work independently of device push.
 
 ### Browser-side registration
 
-The browser registers `/service-worker.js` only after the user chooses
-**Enable Notifications** and the page has a valid browser-safe VAPID public key.
-The public key is safe to expose in `config.js`; keep the private key only in the
-Supabase Edge Function environment (server-side only).
+On HTTPS, Boopa registers `/service-worker.js`; the browser creates a push
+subscription only after the user chooses **Enable on this device** from Alerts
+and grants permission. The public VAPID key is safe to expose in `config.js`;
+keep the private key only in the Supabase Edge Function environment
+(server-side only).
 
 ```text
 VAPID_SUBJECT=mailto:admin@boopa.app
@@ -75,18 +78,20 @@ ownership checks enabled. Deploy the updated function with:
 supabase functions deploy push-notification --no-verify-jwt
 ```
 
-The Profile page has a **Send test** action after a device is enabled. It calls
-the function with the current user's access token; the function verifies that
-token and sends only to that user's saved subscriptions. A successful response
-means the push provider accepted delivery, not that every device/platform
-displayed it.
+The **Alerts** page contains device push controls. Enable/disable is scoped to
+the current browser subscription. **Send test** calls the function with the
+current user's access token; the function verifies that token and sends only to
+that user's saved subscriptions. A successful response means the push provider
+accepted delivery, not that every device/platform displayed it.
 
 Push delivery requires HTTPS, a valid VAPID key pair, and browser notification
-permission. Android Chrome supports web push in supported browser versions;
-installing the PWA is optional. On iPhone/iPad, use iOS/iPadOS 16.4 or newer,
-add Boopa to the Home Screen from Safari, launch the installed web app, and
-grant permission from the Profile toggle. Background or closed-app delivery
-still depends on the platform's push service and device settings.
+permission. On Android, use a current Chrome-based browser and enable push from
+**Alerts**; PWA installation is optional. On iPhone/iPad, use iOS/iPadOS 16.4
+or newer, open Boopa in Safari, use **Share → Add to Home Screen**, launch the
+installed Boopa icon, then enable push from **Alerts**. iOS Web Push is
+available to Home Screen web apps; ordinary Safari tabs do not receive it as
+an installed web app. Background/closed-app delivery depends on platform,
+network, and device settings and must be verified on each target device.
 
 The VAPID sender fetches every active subscription for the receiving user and
 sends the encrypted push. Keep only one push sender for `public.notifications`;
@@ -115,10 +120,10 @@ deployed `config.js`; the public and private keys must be a matching key pair.
 
 ### User experience
 
-After deployment, each user must enable **Enable Notifications** once from the
-Boopa profile screen. Browsers require the permission prompt to be triggered by
-user interaction. On iPhone, Boopa should be installed to the Home Screen for
-Web Push to appear like a normal phone notification.
+After deployment, each user must choose **Enable on this device** once from
+the Boopa **Alerts** page. Browsers require the permission prompt to be
+triggered by user interaction. If permission was denied, change it in the
+browser/device settings; the app will not repeatedly prompt.
 
 The browser subscription is stored per user and device in
 `public.push_subscriptions`, and invalid/expired subscriptions are removed
@@ -168,12 +173,24 @@ apply it to the Supabase project before deploying the updated frontend. Do not
 run it against another project: Campus Trending access is enforced against the
 university stored on each signed-in student's existing `profiles` row.
 
-To fix a `PGRST205` error for `public.campus_trending_posts`:
+The Campus Trending query uses `public.campus_trending_posts`, matching the
+table and author foreign key defined by the migration. `PGRST205` means
+PostgREST cannot currently resolve that relation; it does not distinguish an
+unapplied migration from a stale schema cache.
 
-Before running a table-creation migration, inspect existing public tables in
-SQL Editor so an equivalent differently named campus feed can be reused:
+First run these read-only checks in Supabase SQL Editor. The first checks
+whether the expected table exists; the second lists its actual columns. Also
+review the public tables query to avoid creating an equivalent duplicate:
 
 ```sql
+select to_regclass('public.campus_trending_posts') as campus_trending_posts;
+
+select column_name, data_type
+from information_schema.columns
+where table_schema = 'public'
+  and table_name = 'campus_trending_posts'
+order by ordinal_position;
+
 select table_schema, table_name
 from information_schema.tables
 where table_schema = 'public'
@@ -187,19 +204,33 @@ PostgREST endpoint currently reports `PGRST205` for the intended name.
 The existing `public.posts` table is the Communities feed (`community_id`,
 `body`, author, and timestamps); it has no campus/media/hashtag fields and is
 not equivalent, so Campus Trending remains a separate RLS-protected table.
+The migration adds author-to-profile foreign keys and indexes for campus/time,
+active status expiry, hashtags, and reactions. Its authenticated RLS policies
+allow status reads only while active, limit campus-post reads to the signed-in
+student's university (plus the author's own posts), and restrict writes/deletes
+to the authenticated owner.
 
-1. In Supabase Dashboard, open **SQL Editor**, create a query, and run the full
-   `supabase/migrations/202611280100_statuses_campus_trending.sql` migration.
-   Review it before running. It creates both `student_statuses` and
-   `campus_trending_posts` and uses `CREATE TABLE IF NOT EXISTS`.
-2. The migration ends with `NOTIFY pgrst, 'reload schema';`. If the API still
-   reports a schema-cache error after it completes, run
-   `NOTIFY pgrst, 'reload schema';` in SQL Editor and retry after the cache
-   refresh.
+1. If `to_regclass` returns `NULL` and no equivalent campus feed exists, open
+   **Supabase Dashboard → SQL Editor**, review and run the full
+   `supabase/migrations/202611280100_statuses_campus_trending.sql` file. It
+   creates `student_statuses`, `campus_trending_posts`, related reaction/report
+   tables, RLS policies, and the private media bucket. Do not run it if an
+   equivalent table exists under another name; inspect/migrate that schema
+   deliberately instead.
+2. If the expected table already exists with the migration's columns, do not
+   create another table. Run this non-destructive schema-cache reload in SQL
+   Editor:
+
+   ```sql
+   NOTIFY pgrst, 'reload schema';
+   ```
+
 3. Check that `public` is listed under **Settings → API → Exposed schemas**.
-   Verify with an authenticated request to
+   The migration grants table access only to `authenticated`; do not grant
+   campus post access to `anon`. Verify using a signed-in session with:
    `/rest/v1/campus_trending_posts?select=id&limit=0`; it should return HTTP
-   200. Do not grant the `anon` role access to campus posts.
+   200. With no campus posts, the page displays its real empty state; a schema
+   error is shown separately and is never presented as an empty feed.
 
 Apply `supabase/migrations/202611280200_push_subscription_access.sql` after
 the push-subscription table-creation migration.
