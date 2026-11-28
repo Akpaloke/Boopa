@@ -33,6 +33,7 @@ self.addEventListener("push", event => {
 
   const payload = {
     type: data.type || "system",
+    test: data.test === true,
     title: data.title || "Boopa",
     body: data.body || "You have a new Boopa notification.",
     icon: data.icon || "/boopa-icon-192.png",
@@ -54,7 +55,7 @@ self.addEventListener("push", event => {
 
   event.waitUntil((async () => {
     const openWindows = await clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (openWindows.some(client => client.visibilityState === "visible" && new URL(client.url).origin === self.location.origin)) return;
+    if (!payload.test && openWindows.some(client => client.visibilityState === "visible" && new URL(client.url).origin === self.location.origin)) return;
     await self.registration.showNotification(payload.title, payload);
   })());
 });

@@ -55,7 +55,8 @@ npx web-push generate-vapid-keys
 
 The `202609201800_push_notifications.sql` migration creates the private
 subscription table and RLS policies. It includes the `public.push_subscriptions`
-table, a unique index on `endpoint`, and user-scoped row-level security.
+table, a unique `(user_id, endpoint)` constraint, and user-scoped row-level
+security.
 
 Deploy `supabase/functions/push-notification` with JWT verification disabled;
 the function authenticates database calls using `PUSH_WEBHOOK_SECRET`. Set
@@ -65,6 +66,27 @@ the function authenticates database calls using `PUSH_WEBHOOK_SECRET`. Set
 `boopa_push_webhook_secret`, then apply
 `202610081300_push_delivery_webhook.sql`. This migration queues a request to the
 push function after each `public.notifications` insert.
+
+Apply `202611280200_push_subscription_access.sql` as well. It grants the
+authenticated role access to its own device subscriptions while keeping RLS
+ownership checks enabled. Deploy the updated function with:
+
+```sh
+supabase functions deploy push-notification --no-verify-jwt
+```
+
+The Profile page has a **Send test** action after a device is enabled. It calls
+the function with the current user's access token; the function verifies that
+token and sends only to that user's saved subscriptions. A successful response
+means the push provider accepted delivery, not that every device/platform
+displayed it.
+
+Push delivery requires HTTPS, a valid VAPID key pair, and browser notification
+permission. Android Chrome supports web push in supported browser versions;
+installing the PWA is optional. On iPhone/iPad, use iOS/iPadOS 16.4 or newer,
+add Boopa to the Home Screen from Safari, launch the installed web app, and
+grant permission from the Profile toggle. Background or closed-app delivery
+still depends on the platform's push service and device settings.
 
 The VAPID sender fetches every active subscription for the receiving user and
 sends the encrypted push. Keep only one push sender for `public.notifications`;
@@ -145,6 +167,42 @@ RLS policies, and a private `boopa-social-media` Storage bucket. Review it and
 apply it to the Supabase project before deploying the updated frontend. Do not
 run it against another project: Campus Trending access is enforced against the
 university stored on each signed-in student's existing `profiles` row.
+
+To fix a `PGRST205` error for `public.campus_trending_posts`:
+
+Before running a table-creation migration, inspect existing public tables in
+SQL Editor so an equivalent differently named campus feed can be reused:
+
+```sql
+select table_schema, table_name
+from information_schema.tables
+where table_schema = 'public'
+  and table_type = 'BASE TABLE'
+  and (table_name ilike '%campus%' or table_name ilike '%trending%')
+order by table_name;
+```
+
+The local migrations contain no alternate Campus Trending table; the live
+PostgREST endpoint currently reports `PGRST205` for the intended name.
+The existing `public.posts` table is the Communities feed (`community_id`,
+`body`, author, and timestamps); it has no campus/media/hashtag fields and is
+not equivalent, so Campus Trending remains a separate RLS-protected table.
+
+1. In Supabase Dashboard, open **SQL Editor**, create a query, and run the full
+   `supabase/migrations/202611280100_statuses_campus_trending.sql` migration.
+   Review it before running. It creates both `student_statuses` and
+   `campus_trending_posts` and uses `CREATE TABLE IF NOT EXISTS`.
+2. The migration ends with `NOTIFY pgrst, 'reload schema';`. If the API still
+   reports a schema-cache error after it completes, run
+   `NOTIFY pgrst, 'reload schema';` in SQL Editor and retry after the cache
+   refresh.
+3. Check that `public` is listed under **Settings → API → Exposed schemas**.
+   Verify with an authenticated request to
+   `/rest/v1/campus_trending_posts?select=id&limit=0`; it should return HTTP
+   200. Do not grant the `anon` role access to campus posts.
+
+Apply `supabase/migrations/202611280200_push_subscription_access.sql` after
+the push-subscription table-creation migration.
 
 The migration sets the bucket limit to 25 MiB and allows JPEG, PNG, WebP, MP4,
 and WebM. `config.js` exposes `socialMediaMaxBytes` and

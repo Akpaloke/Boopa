@@ -163,6 +163,18 @@ create policy "Students create posts for their campus"
     )))
     and (media_path is null or (storage.foldername(media_path))[1] = auth.uid()::text)
   );
+drop policy if exists "Students update their own campus posts" on public.campus_trending_posts;
+create policy "Students update their own campus posts"
+  on public.campus_trending_posts for update to authenticated
+  using (author_id = auth.uid())
+  with check (
+    author_id = auth.uid()
+    and lower(btrim(university)) = lower(btrim(coalesce(
+      (select p.university from public.profiles p where p.id = auth.uid()),
+      ''
+    )))
+    and (media_path is null or (storage.foldername(media_path))[1] = auth.uid()::text)
+  );
 drop policy if exists "Students delete their own campus posts" on public.campus_trending_posts;
 create policy "Students delete their own campus posts"
   on public.campus_trending_posts for delete to authenticated
@@ -287,9 +299,10 @@ create policy "Students delete their own social media"
 
 revoke all on public.student_statuses, public.campus_trending_posts,
   public.campus_trending_reactions, public.campus_trending_reports
-  from anon, authenticated;
+  from public, anon, authenticated;
 grant select, insert, delete on public.student_statuses to authenticated;
-grant select, insert, delete on public.campus_trending_posts to authenticated;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.campus_trending_posts to authenticated;
 grant select, insert, delete on public.campus_trending_reactions to authenticated;
 grant select, insert on public.campus_trending_reports to authenticated;
 

@@ -13,6 +13,9 @@ alter table public.push_subscriptions enable row level security;
 drop policy if exists "Users manage their push subscriptions" on public.push_subscriptions;
 create policy "Users manage their push subscriptions" on public.push_subscriptions for all
   using (auth.uid() = user_id) with check (auth.uid() = user_id);
+revoke all on public.push_subscriptions from public, anon, authenticated;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.push_subscriptions to authenticated;
 create index if not exists push_subscriptions_user_idx on public.push_subscriptions(user_id);
 create or replace function public.set_push_subscription_updated_at()
 returns trigger language plpgsql as $$

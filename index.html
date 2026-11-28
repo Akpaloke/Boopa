@@ -311,6 +311,7 @@
   .chat-send-round{width:43px;height:43px;border:0;border-radius:50%;background:var(--success);color:#fff;font-size:18px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
   .chat-send-round:disabled{opacity:.55;}
   .push-setting{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--border);margin-top:18px;}
+  .push-setting-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;}
   .push-setting p{font-size:12px;color:var(--text-muted);line-height:1.45;margin-top:4px;}
   .ios-push-hint{font-size:11px!important;opacity:.8;}
   .push-toggle{width:52px;height:30px;border:0;border-radius:20px;background:var(--border);padding:3px;flex-shrink:0;position:relative;z-index:2;pointer-events:auto;}
@@ -665,8 +666,10 @@ const pushDiagnostics = () => {
   Object.entries(checks).forEach(([name,ok])=>console.debug(`[Boopa Push] ${name}: ${ok?"supported":"unavailable"}`));
   if(!checks.secure||!checks.notification||!checks.serviceWorker||!checks.push) return {status:"UNSUPPORTED",message:"Push notifications aren't supported on this browser.",toggleDisabled:true};
   if(!BOOPA_CONFIG.pushVapidPublicKey) return {status:"NOT_CONFIGURED",message:"Phone notifications are not configured yet. Add the VAPID public key to config.js and deploy the push function.",toggleDisabled:true};
-  if(Notification.permission==="denied") return {status:"BLOCKED",message:"Notifications are blocked in your browser. Enable them in your browser settings."};
-  return {status:Notification.permission==="granted"?"SUPPORTED":"PERMISSION_REQUIRED",message:""};
+  if(Notification.permission==="denied") return {status:"BLOCKED",message:"Notifications are blocked for Boopa. Enable them in your browser or phone settings, then reload Boopa.",toggleDisabled:true};
+  return Notification.permission==="granted"
+    ?{status:"SUPPORTED",message:""}
+    :{status:"PERMISSION_REQUIRED",message:"Tap the toggle to allow notifications on this device."};
 };
 const base64UrlToUint8Array = value => {
   if(!value) return null;
@@ -698,7 +701,13 @@ const getAuthenticatedUser = async () => {
 const savePushSubscription = async (subscription) => {
   const user=await getAuthenticatedUser();
   if(!user) throw new Error("Please log in again to enable phone notifications.");
-  if(!subscription?.endpoint||!subscription?.keys?.p256dh||!subscription?.keys?.auth) return null;
+  if(!subscription?.endpoint||!subscription?.keys?.p256dh||!subscription?.keys?.auth) throw new Error("The browser returned an incomplete push subscription.");
+  let endpoint;
+  try { endpoint=new URL(subscription.endpoint); } catch (_) { throw new Error("The browser returned an invalid push endpoint."); }
+  if(endpoint.protocol!=="https:"||!endpoint.hostname) throw new Error("The browser returned an insecure push endpoint.");
+  const p256dh=base64UrlToUint8Array(subscription.keys.p256dh);
+  const auth=base64UrlToUint8Array(subscription.keys.auth);
+  if(p256dh?.length!==65||auth?.length!==16) throw new Error("The browser returned invalid push encryption keys.");
   const { error } = await requireClient().from("push_subscriptions").upsert({
     user_id:user.id,
     endpoint:subscription.endpoint,
@@ -719,10 +728,10 @@ const clearPushSubscriptionForUser = async userId => {
     subscription=registration&&await registration.pushManager.getSubscription();
   }
   if(subscription){
-    const {error}=await requireClient().from("push_subscriptions").delete().eq("user_id",user.id).eq("endpoint",subscription.endpoint);
-    if(error) throw error;
     const unsubscribed=await subscription.unsubscribe();
     if(!unsubscribed) throw new Error("The browser could not turn off push notifications.");
+    const {error}=await requireClient().from("push_subscriptions").delete().eq("user_id",user.id).eq("endpoint",subscription.endpoint);
+    if(error) throw new Error("This device was unsubscribed, but its saved push subscription could not be removed.");
   }
 };
 const requestNotificationPermission = () => Notification.requestPermission().then(permission => permission);
@@ -739,7 +748,7 @@ const initializePushNotifications = async ({ userId, enable = true, permissionPr
     if(Notification.permission==="default"){
       if(!permissionPrompt) return {status:"PERMISSION_REQUIRED",enabled:false,message:"Notification permission has not been granted yet."};
       const permission=await requestNotificationPermission();
-      if(permission!=="granted") return {status:permission==="denied"?"BLOCKED":"PERMISSION_REQUIRED",enabled:false,message:permission==="denied"?"Notifications are blocked. Please enable them in your browser settings.":"Notification permission was not granted."};
+      if(permission!=="granted") return {status:permission==="denied"?"BLOCKED":"PERMISSION_REQUIRED",enabled:false,toggleDisabled:permission==="denied",message:permission==="denied"?"Notifications are blocked. Enable them in your browser or phone settings, then reload Boopa.":"Notification permission was not granted."};
     }
     const registration = await ensureServiceWorkerRegistration();
     if(!registration) return {status:"UNSUPPORTED",enabled:false,message:"This browser could not register the Boopa service worker."};
@@ -756,39 +765,32 @@ const initializePushNotifications = async ({ userId, enable = true, permissionPr
     const json = subscription.toJSON();
     if(!json.endpoint||!json.keys?.p256dh||!json.keys?.auth) throw new Error("The browser did not return a complete push subscription.");
     await savePushSubscription(json);
-    new Notification("Boopa notifications enabled",{
-      body:"You will now receive Boopa alerts on this device.",
-      icon:"/boopa-icon-192.png",
-      badge:"/boopa-icon-192.png",
-      tag:"boopa-notifications-enabled",
-      silent:false,
-      vibrate:[200,100,200],
-      data:{url:"/?open=notifications"}
-    });
     return {status:"ENABLED",enabled:true,message:"Notifications enabled."};
   } catch(error) {
     console.error("[Boopa Push] Subscription failed:",error);
     const message=error?.name==="NotAllowedError"?"Notifications were blocked. Enable notifications for Boopa in your phone or browser settings.":error?.message||"This device could not create a push subscription.";
-    return {status:Notification.permission==="denied"?"BLOCKED":"SUPPORTED",enabled:false,message};
+    const blocked=Notification.permission==="denied";
+    return {status:blocked?"BLOCKED":"ERROR",enabled:false,toggleDisabled:blocked,message};
   }
 };
 const getPushState = async userId => {
   const base=pushDiagnostics();
   if(base.status==="UNSUPPORTED") return {...base,enabled:false};
+  if(base.status==="BLOCKED") return {...base,enabled:false};
   if(!BOOPA_CONFIG.pushVapidPublicKey) return {...base,enabled:false};
   try {    const user=await getAuthenticatedUser();
     if(!user||user.id!==userId) return {...base,enabled:false,message:"Please log in again to check phone notifications."};    const registration = await ensureServiceWorkerRegistration();
-    if(!registration) return {...base,status:Notification.permission==="granted"?"SUPPORTED":"PERMISSION_REQUIRED",enabled:false};
+    if(!registration) return {...base,status:"ERROR",enabled:false,message:"Boopa could not register its service worker. Check HTTPS and reload."};
     const subscription = await registration.pushManager.getSubscription();
     if(!subscription) return {...base,status:Notification.permission==="granted"?"SUPPORTED":"PERMISSION_REQUIRED",enabled:false};
     const publicKey = base64UrlToUint8Array(BOOPA_CONFIG.pushVapidPublicKey);
-    if(!publicKey || !subscriptionUsesVapidKey(subscription,publicKey)) return {...base,status:"SUPPORTED",enabled:false};
+    if(!publicKey || !subscriptionUsesVapidKey(subscription,publicKey)) return {...base,status:"ERROR",enabled:false,message:"This device has a push subscription with a different VAPID key. Turn notifications off and on to reconnect it."};
     const {data,error}=await requireClient().from("push_subscriptions").select("id").eq("user_id",userId).eq("endpoint",subscription.endpoint).maybeSingle();
     if(error) throw error;
-    return {...base,status:data?"ENABLED":base.status==="BLOCKED"?"BLOCKED":"SUPPORTED",enabled:!!data,subscription};
+    return {...base,status:data?"ENABLED":base.status==="BLOCKED"?"BLOCKED":"SUPPORTED",enabled:!!data,subscription,message:data?"Notifications are enabled on this device.":"Notifications are allowed but are not enabled on this device."};
   } catch(error) {
     console.error("[Boopa Push] Subscription check failed:",error);
-    return {status:"SUPPORTED",enabled:false,message:"Notifications are allowed, but this device could not create a push subscription. Please try again."};
+    return {status:"ERROR",enabled:false,message:error?.message||"Unable to check this device's push subscription."};
   }
 };
 const setPushEnabled = async (userId,enabled) => initializePushNotifications({ userId, enable: enabled, permissionPrompt: true });
@@ -796,7 +798,7 @@ const autoEnablePushIfAllowed = async userId => {
   if(!userId || Notification.permission !== "granted") return null;
   try {
     const existing = await getPushState(userId);
-    if(existing.enabled) return existing;
+    if(existing.enabled||!existing.subscription) return existing;
     return await initializePushNotifications({ userId, enable: true, permissionPrompt: false });
   } catch(error) {
     console.error("[Boopa Push] Auto-enable failed:", error);
@@ -817,7 +819,8 @@ const sendTestPush = async () => {
     body:JSON.stringify({action:"test"})
   });
   const result=await response.json().catch(()=>({}));
-  if(!response.ok) throw new Error(result.error||"The test notification could not be sent.");
+  if(!response.ok) throw new Error(result?.error||"The test notification could not be sent.");
+  if(!Number.isInteger(result?.sent)||result.sent<1) throw new Error("No active phone push subscription was found for this account.");
   return result;
 };
 window.BOOPA_PUSH = { initializePushNotifications, getPushState, setPushEnabled, autoEnablePushIfAllowed, pushDiagnostics, sendTestPush };
@@ -1343,7 +1346,8 @@ function CampusTrending({profile,filter,onHashtag}){
     setError("");
     if(!profile.university?.trim()){setPosts([]);setLoading(false);return;}
     try{
-      let query=requireClient().from("campus_trending_posts").select("*,author:profiles!campus_trending_posts_author_id_fkey(id,full_name,avatar_url,is_verified,verification_status)").eq("university",profile.university.trim()).order("created_at",{ascending:false}).limit(75);
+      const campusPattern=profile.university.trim().replace(/[\\%_*]/g,"\\$&");
+      let query=requireClient().from("campus_trending_posts").select("*,author:profiles!campus_trending_posts_author_id_fkey(id,full_name,avatar_url,is_verified,verification_status)").ilike("university",campusPattern).order("created_at",{ascending:false}).limit(75);
       if(filter)query=query.contains("hashtags",[filter]);
       const {data,error:queryError}=await query;
       if(queryError)throw queryError;
@@ -1360,7 +1364,12 @@ function CampusTrending({profile,filter,onHashtag}){
         return {...post,reaction_count:forPost.length,liked:forPost.some(reaction=>reaction.user_id===profile.id)};
       }).sort((a,b)=>b.reaction_count-a.reaction_count||new Date(b.created_at)-new Date(a.created_at));
       setPosts(enriched);
-    }catch(err){setError(err.message||"Unable to load campus posts.");}
+    }catch(err){
+      const missingTable=err.code==="PGRST205"&&String(err.message||"").includes("public.campus_trending_posts");
+      setError(missingTable
+        ?"Supabase has not exposed public.campus_trending_posts yet (PGRST205). Apply supabase/migrations/202611280100_statuses_campus_trending.sql, then reload the API schema cache."
+        :err.message||"Unable to load campus posts.");
+    }
     finally{setLoading(false);}
   };
   useEffect(()=>{setLoading(true);load();},[profile.university,filter]);
@@ -1408,7 +1417,7 @@ function CampusTrending({profile,filter,onHashtag}){
       {message&&<div className="verification-status success">{message}</div>}
       {error&&<div className="verification-status error" role="alert">{error}</div>}
       <div className="social-section-head"><h3>Trending at {profile.university}</h3><button type="button" className="social-action" onClick={()=>{setLoading(true);load();}}>Refresh</button></div>
-      {loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):posts.length?posts.map(post=><article className="feed-item" key={post.id}>
+      {loading?[1,2,3].map(item=><div className="skeleton" key={item}/>):error?null:posts.length?posts.map(post=><article className="feed-item" key={post.id}>
         <Avatar name={post.author?.full_name||"Student"} photo={post.author?.avatar_url} size={40}/>
         <div style={{flex:1,minWidth:0}}>
           <b>{post.author?.full_name||"Student"}{post.author?.is_verified&&<VerifiedBadge/>}</b>
@@ -1492,24 +1501,67 @@ function Verification({profile,isVerified,status,onRefresh,onBack,onCompleted}){
   return <div className="motion-in"><div className="row-back"><button className="back-btn" onClick={onBack} aria-label="Back"><Icon name="arrow-left" size={18}/></button><div><h2>Get Verified</h2><p>Build trust and stand out on Boopa.</p></div></div><div className="verification-card"><h3><VerifiedBadge/> Boopa Verified</h3><p>Get a blue verification badge on your profile and show other students that your account has an active verification subscription.</p><ul><li>Blue verification badge</li><li>More trust when connecting with students</li><li>Verification status checked automatically</li><li>Verified badge appears on your profile</li></ul><div className="info-row"><span>Price</span><b>₦200 / month</b></div><div className="info-row"><span>Plan</span><b>Monthly subscription</b></div>{isVerified?<><div className="verification-status success">You are already verified.</div><button className="cta-secondary" onClick={()=>cancel()} disabled={busy}>{busy?"Processing…":"Cancel subscription"}</button></>:status?.status==="pending"?<><div className="verification-status">A payment is waiting for completion.</div><button className="submit-btn" onClick={resume} disabled={busy}>Resume payment</button><button className="cta-secondary" onClick={startNew} disabled={busy}>Start new payment</button></>:<button className="submit-btn" onClick={subscribe} disabled={busy}>{busy?"Opening secure payment…":"Subscribe for ₦200/month"}</button>}{status&&status.error&&<div className="verification-status error">{status.error}</div>}{message&&<div className={"verification-status "+messageType}>{message}</div>}</div></div>;
 }
 
-function SocialProfile({profile,isOwner,isVerified,onBack,onEdit,onLogout,onVerify,friendStatus,onAddFriend,onRespond,onMessage,onConnect,number,message,pushState,onTogglePush,pushBusy}){
+function SocialProfile({profile,isOwner,isVerified,onBack,onEdit,onLogout,onVerify,friendStatus,onAddFriend,onRespond,onMessage,onConnect,number,message,pushState,onTogglePush,pushBusy,onTestPush,testPushBusy}){
   const [friends,setFriends]=useState([]); const [showFriends,setShowFriends]=useState(false); const [loading,setLoading]=useState(true); const [error,setError]=useState("");
   const [installAvailable,setInstallAvailable]=useState(canInstallBoopa()); const [installResult,setInstallResult]=useState("");
   const loadFriends=async()=>{try{const client=requireClient();const {data,error:queryError}=await client.from("friend_requests").select("sender_id,receiver_id").eq("status","accepted").or("sender_id.eq."+profile.id+",receiver_id.eq."+profile.id);if(queryError)throw queryError;const ids=Array.from(new Set((data||[]).map(row=>row.sender_id===profile.id?row.receiver_id:row.sender_id)));if(!ids.length){setFriends([]);return;}const {data:people,error:peopleError}=await client.from("public_profiles").select("id,full_name,university,department,level,avatar_url,is_verified,verification_status").in("id",ids).order("full_name");if(peopleError)throw peopleError;setFriends((people||[]).map(normalizeProfile));}catch(err){setError(err.message||"Unable to load friends.");}finally{setLoading(false);}};
   useEffect(()=>{loadFriends();if(!supabaseClient)return;const channel=supabaseClient.channel("profile-friends-"+profile.id).on("postgres_changes",{event:"*",schema:"public",table:"friend_requests"},payload=>{const row=payload.new||payload.old||{};if(row.sender_id===profile.id||row.receiver_id===profile.id)loadFriends();}).subscribe();return()=>supabaseClient.removeChannel(channel);},[profile.id]);
   useEffect(()=>{const update=()=>setInstallAvailable(canInstallBoopa());const result=event=>setInstallResult(event.detail==="accepted"?"Boopa was added to your phone.":"");window.addEventListener("boopa-install-availability",update);window.addEventListener("boopa-install-result",result);window.addEventListener("appinstalled",update);return()=>{window.removeEventListener("boopa-install-availability",update);window.removeEventListener("boopa-install-result",result);window.removeEventListener("appinstalled",update);};},[]);
-  return <div className="motion-in social-profile">{onBack&&<div className="row-back"><button className="back-btn" onClick={onBack} aria-label="Back"><Icon name="arrow-left" size={18}/></button><h2>Profile</h2></div>}<section className="social-profile-head"><Avatar name={profile.full_name} photo={profile.avatar_url} size={112}/><h2>{profile.full_name}{isVerified&&<VerifiedBadge/>}</h2><div className="social-profile-sub">{profile.university||"Boopa student"}{profile.level?` · ${profile.level} Level`:""}</div></section><div className="social-profile-stats"><button className="social-profile-stat" onClick={()=>setShowFriends(value=>!value)}><strong>{friends.length}</strong><span>{friends.length===1?"Friend":"Friends"}</span></button></div>{profile.bio&&<p className="social-profile-bio">{profile.bio}</p>}<div className="social-profile-actions">{isOwner?<><button className="submit-btn" onClick={onEdit}>Edit Profile</button>{onVerify&&<button className="cta-secondary" onClick={onVerify}>Get Verified</button>}</>:friendStatus==="accepted"?<>{onMessage&&<button className="submit-btn" onClick={()=>onMessage(profile)}>Message</button>}{number&&onConnect&&<button className="wa-btn" onClick={onConnect}><Icon name="whatsapp" size={19}/> WhatsApp</button>}</>:friendStatus==="received"?<button className="submit-btn" onClick={()=>onRespond("accepted")}>Accept</button>:<button className="submit-btn" onClick={onAddFriend} disabled={friendStatus==="sent"||friendStatus==="loading"}>{friendStatus==="sent"?"Pending":"Add Friend"}</button>}</div>{message&&<div className="verification-status">{message}</div>}<section className="social-profile-section"><h3>About</h3><div className="social-profile-info"><div className="info-row"><span>University</span><b>{profile.university||"Not added"}</b></div><div className="info-row"><span>Department</span><b>{profile.department||"Not added"}</b></div><div className="info-row"><span>Level</span><b>{profile.level?profile.level+" Level":"Not added"}</b></div>{isOwner&&<div className="info-row"><span>WhatsApp</span><b>{profile.number}</b></div>}</div></section>{isOwner&&pushState&&  <div className="push-setting"><div><b>Phone notifications</b><p>Receive Boopa alerts on this phone.</p>{pushState.status==="BLOCKED"&&<small className="muted">Notifications are blocked. Enable them in your browser or phone settings.</small>}</div><button type="button" className={"push-toggle "+(pushState.enabled?"on":"")} onClick={onTogglePush} disabled={pushBusy||pushState.toggleDisabled} aria-label={pushState.enabled?"Turn phone notifications off":"Enable phone notifications"} aria-pressed={pushState.enabled}><span/></button>  </div>}{isOwner&&!isStandalonePwa()&&(installAvailable||isIosSafari())&&<div className="pwa-install"><b>Install Boopa</b>{installAvailable?<><p>Add Boopa to your phone for quick access.</p><button className="cta-secondary" onClick={async()=>{await installBoopa();setInstallAvailable(false);}}>Install Boopa</button></>:<><p>Use your browser's Share button, then choose Add to Home Screen.</p><ol className="pwa-install-guide"><li>Tap the Share button in Safari.</li><li>Select “Add to Home Screen”.</li><li>Tap “Add”.</li></ol></>}{installResult&&<p className="verification-status success">{installResult}</p>}</div>}{showFriends&&<section className="friends-panel"><h3>Friends</h3>{loading?<div className="skeleton"/>:error?<div className="verification-status error">{error}</div>:friends.length?friends.map(friend=><div className="row-item" key={friend.id}><Avatar name={friend.full_name} photo={friend.avatar_url} size={40}/><div className="row-text"><div className="row-title">{friend.full_name}{friend.isVerified&&<VerifiedBadge/>}</div><div className="row-sub">{friend.university} · {friend.department} · {friend.level} Level</div></div></div>):<div className="verification-status">No accepted connections yet.</div>}</section>}{isOwner&&<button className="submit-btn" onClick={onLogout} style={{marginTop:20}}>Log out</button>}</div>;
+  return <div className="motion-in social-profile">
+    {onBack&&<div className="row-back"><button className="back-btn" onClick={onBack} aria-label="Back"><Icon name="arrow-left" size={18}/></button><h2>Profile</h2></div>}
+    <section className="social-profile-head"><Avatar name={profile.full_name} photo={profile.avatar_url} size={112}/><h2>{profile.full_name}{isVerified&&<VerifiedBadge/>}</h2><div className="social-profile-sub">{profile.university||"Boopa student"}{profile.level?` · ${profile.level} Level`:""}</div></section>
+    <div className="social-profile-stats"><button className="social-profile-stat" onClick={()=>setShowFriends(value=>!value)}><strong>{friends.length}</strong><span>{friends.length===1?"Friend":"Friends"}</span></button></div>
+    {profile.bio&&<p className="social-profile-bio">{profile.bio}</p>}
+    <div className="social-profile-actions">{isOwner?<><button className="submit-btn" onClick={onEdit}>Edit Profile</button>{onVerify&&<button className="cta-secondary" onClick={onVerify}>Get Verified</button>}</>:friendStatus==="accepted"?<>{onMessage&&<button className="submit-btn" onClick={()=>onMessage(profile)}>Message</button>}{number&&onConnect&&<button className="wa-btn" onClick={onConnect}><Icon name="whatsapp" size={19}/> WhatsApp</button>}</>:friendStatus==="received"?<button className="submit-btn" onClick={()=>onRespond("accepted")}>Accept</button>:<button className="submit-btn" onClick={onAddFriend} disabled={friendStatus==="sent"||friendStatus==="loading"}>{friendStatus==="sent"?"Pending":"Add Friend"}</button>}</div>
+    {message&&<div className="verification-status">{message}</div>}
+    <section className="social-profile-section"><h3>About</h3><div className="social-profile-info"><div className="info-row"><span>University</span><b>{profile.university||"Not added"}</b></div><div className="info-row"><span>Department</span><b>{profile.department||"Not added"}</b></div><div className="info-row"><span>Level</span><b>{profile.level?profile.level+" Level":"Not added"}</b></div>{isOwner&&<div className="info-row"><span>WhatsApp</span><b>{profile.number}</b></div>}</div></section>
+    {isOwner&&pushState&&<div className="push-setting">
+      <div>
+        <b>Phone notifications</b>
+        <p>Receive Boopa alerts on this phone.</p>
+        <p role="status" aria-live="polite" className={pushState.status==="ERROR"||pushState.status==="BLOCKED"||pushState.status==="UNSUPPORTED"||pushState.status==="NOT_CONFIGURED"?"verification-status error":"verification-status"}>
+          {pushBusy?(pushState.enabled?"Turning off phone notifications…":"Enabling phone notifications…"):pushState.message|| (pushState.enabled?"Enabled on this device.":"Off on this device.")}
+        </p>
+        {isIosSafari()&&<small className="muted">On iPhone or iPad, add Boopa to your Home Screen before enabling notifications.</small>}
+      </div>
+      <div className="push-setting-actions">
+        <button type="button" className={"push-toggle "+(pushState.enabled?"on":"")} onClick={onTogglePush} disabled={pushBusy||pushState.toggleDisabled} aria-label={pushState.enabled?"Turn phone notifications off":"Enable phone notifications"} aria-pressed={pushState.enabled}><span/></button>
+        {pushState.enabled&&<button type="button" className="cta-secondary" onClick={onTestPush} disabled={testPushBusy}>{testPushBusy?"Sending…":"Send test"}</button>}
+      </div>
+    </div>}
+    {isOwner&&!isStandalonePwa()&&(installAvailable||isIosSafari())&&<div className="pwa-install"><b>Install Boopa</b>{installAvailable?<><p>Add Boopa to your phone for quick access.</p><button className="cta-secondary" onClick={async()=>{await installBoopa();setInstallAvailable(false);}}>Install Boopa</button></>:<><p>Use your browser's Share button, then choose Add to Home Screen.</p><ol className="pwa-install-guide"><li>Tap the Share button in Safari.</li><li>Select “Add to Home Screen”.</li><li>Tap “Add”.</li></ol></>}{installResult&&<p className="verification-status success">{installResult}</p>}</div>}
+    {showFriends&&<section className="friends-panel"><h3>Friends</h3>{loading?<div className="skeleton"/>:error?<div className="verification-status error">{error}</div>:friends.length?friends.map(friend=><div className="row-item" key={friend.id}><Avatar name={friend.full_name} photo={friend.avatar_url} size={40}/><div className="row-text"><div className="row-title">{friend.full_name}{friend.isVerified&&<VerifiedBadge/>}</div><div className="row-sub">{friend.university} · {friend.department} · {friend.level} Level</div></div></div>):<div className="verification-status">No accepted connections yet.</div>}</section>}
+    {isOwner&&<button className="submit-btn" onClick={onLogout} style={{marginTop:20}}>Log out</button>}
+  </div>;
 }
 
 function Profile({profile,onLogout,onSave,onAvatarSaved,isVerified,onOpenVerification}){
-  const [editing,setEditing]=useState(false); const [draft,setDraft]=useState(profile); const [avatarPreview,setAvatarPreview]=useState(profile.avatar_url||""); const [uploading,setUploading]=useState(false); const [avatarError,setAvatarError]=useState(""); const [saveError,setSaveError]=useState(""); const [saving,setSaving]=useState(false); const [pushState,setPushState]=useState({status:"SUPPORTED",enabled:false,message:""}); const [pushBusy,setPushBusy]=useState(false); const avatarInputRef=useRef(null);
-  useEffect(()=>{let active=true;(async()=>{const state=await getPushState(profile.id);if(active)setPushState(state);})();return()=>{active=false;};},[profile.id]);
+  const [editing,setEditing]=useState(false); const [draft,setDraft]=useState(profile); const [avatarPreview,setAvatarPreview]=useState(profile.avatar_url||""); const [uploading,setUploading]=useState(false); const [avatarError,setAvatarError]=useState(""); const [saveError,setSaveError]=useState(""); const [saving,setSaving]=useState(false); const [pushState,setPushState]=useState({status:"SUPPORTED",enabled:false,message:""}); const [pushBusy,setPushBusy]=useState(false); const [pushTestBusy,setPushTestBusy]=useState(false); const avatarInputRef=useRef(null);
+  useEffect(()=>{let active=true;getPushState(profile.id).then(state=>{if(active)setPushState(state);}).catch(error=>{if(active)setPushState({status:"ERROR",enabled:false,message:error?.message||"Unable to check phone notifications."});});return()=>{active=false;};},[profile.id]);
   useEffect(()=>{setDraft(profile);setAvatarPreview(profile.avatar_url||"");},[profile]);
   const update=key=>e=>setDraft({...draft,[key]:e.target.value});
-  if(!editing)return <SocialProfile profile={{...profile,avatar_url:avatarPreview}} isOwner={true} isVerified={isVerified} onEdit={()=>setEditing(true)} onVerify={onOpenVerification} onLogout={onLogout} pushState={pushState} onTogglePush={async()=>{if(pushBusy)return;setPushBusy(true);try{setPushState(await setPushEnabled(profile.id,!pushState.enabled));}catch(error){console.error("Boopa push toggle failed:",error);}finally{setPushBusy(false);}}} pushBusy={pushBusy}/>;
+  const togglePush=async()=>{
+    if(pushBusy)return;
+    const wasEnabled=pushState.enabled;
+    setPushBusy(true);
+    try{setPushState(await setPushEnabled(profile.id,!pushState.enabled));}
+    catch(error){
+      console.error("[Boopa Notifications] Toggle failed:",error);
+      const latest=await getPushState(profile.id).catch(()=>null);
+      setPushState(current=>({...current,...(latest||{}),status:("Notification" in window&&Notification.permission==="denied")?"BLOCKED":"ERROR",enabled:latest?latest.enabled:wasEnabled,message:error?.message||"Unable to update phone notifications."}));
+    }
+    finally{setPushBusy(false);}
+  };
+  const testPush=async()=>{
+    if(pushTestBusy)return;
+    setPushTestBusy(true);
+    try{const result=await sendTestPush();setPushState(current=>({...current,status:"ENABLED",enabled:true,message:`Test push sent to ${result.sent} device${result.sent===1?"":"s"}.`}));}
+    catch(error){console.error("[Boopa Notifications] Test push failed:",error);setPushState(current=>({...current,message:error?.message||"Unable to send a test notification."}));}
+    finally{setPushTestBusy(false);}
+  };
+  if(!editing)return <SocialProfile profile={{...profile,avatar_url:avatarPreview}} isOwner={true} isVerified={isVerified} onEdit={()=>setEditing(true)} onVerify={onOpenVerification} onLogout={onLogout} pushState={pushState} onTogglePush={togglePush} pushBusy={pushBusy} onTestPush={testPush} testPushBusy={pushTestBusy}/>;
   const save=async e=>{e.preventDefault();setSaveError("");setSaving(true);try{await onSave(draft);setEditing(false);}catch(error){setSaveError(error?.message||"We could not save your profile. Please try again.");}finally{setSaving(false);};};
   const uploadAvatar=async e=>{const file=e.target.files?.[0];if(!file)return;console.log("AVATAR_UPLOAD_STARTED");setAvatarError("");const validTypes=["image/jpeg","image/jpg","image/png","image/webp"];if(!validTypes.includes(file.type)||file.size>5*1024*1024){setAvatarError("Please select a JPG, PNG, or WebP image under 5MB.");return;}console.log("FILE_SELECTED",{type:file.type,size:file.size});console.log("FILE_VALIDATION_PASSED");setAvatarPreview(URL.createObjectURL(file));setUploading(true);try{const client=requireClient();const {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError||!sessionData.session){setAvatarError("Please log in again to upload a profile picture.");return;}console.log("USER_AUTHENTICATED");const safeName=file.name.toLowerCase().replace(/[^a-z0-9._-]/g,"_");const path=profile.id+"/"+Date.now()+"-"+safeName;console.log("STORAGE_UPLOAD_STARTED",{bucket:"avatars",path});const uploaded=await client.storage.from("avatars").upload(path,file,{contentType:file.type==="image/jpg"?"image/jpeg":file.type,upsert:false});console.log("STORAGE_UPLOAD_RESULT",{path,error:uploaded.error?.message||null});if(uploaded.error){if(uploaded.error.message?.toLowerCase().includes("bucket"))throw new Error("Profile picture storage is not configured correctly.");if(uploaded.error.statusCode==="403"||uploaded.error.message?.toLowerCase().includes("permission"))throw new Error("You don't have permission to upload this image.");throw uploaded.error;}const url=client.storage.from("avatars").getPublicUrl(path).data.publicUrl;if(!url)throw new Error("Profile picture storage is not configured correctly.");console.log("AVATAR_URL_CREATED");console.log("PROFILE_UPDATE_STARTED",{profile_id:profile.id});const {data:updated,error:profileError}=await client.from(PROFILE_TABLE).update({avatar_url:url}).eq("id",sessionData.session.user.id).select("id,full_name,email,university,department,level,avatar_url,bio,is_verified,verification_status,created_at,updated_at").single();console.log("PROFILE_UPDATE_RESULT",{success:!profileError,error:profileError?.message||null});if(profileError)throw new Error("Your image uploaded, but your profile could not be updated.");if(onAvatarSaved)onAvatarSaved(normalizeProfile({...updated,number:profile.number||""}));setAvatarPreview(url);}catch(error){console.error("Boopa avatar upload failed:",{message:error?.message,code:error?.code,status:error?.status});setAvatarPreview(profile.avatar_url||"");setAvatarError(error?.message||"Profile picture upload failed. Please try again.");}finally{setUploading(false);}};
-  const togglePush=async()=>{if(pushBusy)return;console.debug("[Boopa Notifications] Toggle clicked");console.debug("[Boopa Notifications] Current state:",pushState.enabled?"ON":"OFF");setPushBusy(true);setAvatarError("");try{const result=await setPushEnabled(profile.id,!pushState.enabled);setPushState(result);if(result.enabled)console.debug("[Boopa Notifications] Notifications enabled");if(!result.enabled&&pushState.enabled)console.debug("[Boopa Notifications] Notifications disabled");if(result.message)setAvatarError(result.message);}catch(error){console.error("[Boopa Notifications] Toggle failed:",error);setAvatarError("Unable to update notification settings. Please try again.");}finally{setPushBusy(false);}};
   return <div className="profile-card"><div className="profile-pfp"><Avatar name={profile.full_name} photo={avatarPreview} size={88}/><input ref={avatarInputRef} id="profile-avatar" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onChange={uploadAvatar} disabled={uploading} style={{display:"none"}}/><label htmlFor="profile-avatar" className="cta-secondary">{uploading?"Uploading…":"Change profile picture"}</label>{avatarError&&<p className="verification-status error">{avatarError}</p>}<h2>{profile.full_name}{isVerified&&<VerifiedBadge/>}</h2><div className="department">{profile.department}</div><div className="university">{profile.university}</div></div>{editing?<form className="edit-fields" onSubmit={save}><div className="field"><label htmlFor="edit-name">Name</label><input id="edit-name" value={draft.full_name} onChange={update("full_name")} required /></div><div className="field"><label htmlFor="edit-email">Email for billing</label><input id="edit-email" type="email" value={draft.email||""} onChange={update("email")} placeholder="you@example.com" required /></div><div className="field"><label htmlFor="edit-university">University</label><input id="edit-university" value={draft.university} onChange={update("university")} required /></div><div className="field"><label htmlFor="edit-department">Department</label><input id="edit-department" value={draft.department} onChange={update("department")} required /></div><div className="field"><label htmlFor="edit-level">Level</label><select id="edit-level" value={draft.level} onChange={update("level")} required>{LEVELS.map(item=><option key={item} value={item}>{item} Level</option>)}</select></div><div className="field"><label htmlFor="edit-bio">Bio</label><input id="edit-bio" value={draft.bio||""} onChange={update("bio")} /></div>{saveError&&<p className="verification-status error">{saveError}</p>}<button className="submit-btn" type="submit" disabled={saving}>{saving?"Saving…":"Save changes"}</button></form>:<><div className="info-row"><span>Level</span><b>{profile.level} Level</b></div><div className="info-row"><span>WhatsApp</span><b>{profile.number}</b></div><div className="verification-card"><h3><VerifiedBadge/> Get Verified</h3><p>Build trust and stand out on Boopa.</p><button className="submit-btn" onClick={onOpenVerification}>Get Verified</button></div><div className="push-setting"><div><b>Phone notifications</b><p>Get Boopa alerts on this phone for messages, friend requests and other activity.</p><p className="ios-push-hint">On iPhone, add Boopa to your Home Screen first, then enable phone notifications.</p>{pushState.message&&<p>{pushState.message}</p>}</div><button type="button" className={"push-toggle "+(pushState.enabled?"on":"")} onClick={togglePush} disabled={pushBusy||pushState.toggleDisabled} aria-label={pushState.enabled?"Turn phone notifications off":"Enable phone notifications"} aria-pressed={pushState.enabled} title={pushState.message||"Phone notifications"}><span/></button></div><button className="cta-secondary" onClick={()=>{setDraft(profile);setAvatarPreview(profile.avatar_url||"");setEditing(true);}} style={{marginTop:16}}>Edit profile</button></>}<button className="submit-btn" onClick={onLogout} style={{marginTop:20}}>Log out</button></div>;
 }
 

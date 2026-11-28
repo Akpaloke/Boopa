@@ -1,22 +1,40 @@
 import webpush from "npm:web-push";
 import { createClient } from "npm:@supabase/supabase-js";
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-push-webhook-secret" };
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-push-webhook-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
 Deno.serve(async request => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
   try {
+    const requestBody = await request.json();
+    const body = requestBody && typeof requestBody === "object" ? requestBody : {};
     const secret = Deno.env.get("PUSH_WEBHOOK_SECRET");
-    if (!secret || request.headers.get("x-push-webhook-secret") !== secret) return json({ error: "Unauthorized" }, 401);
-    const record = (await request.json()).record;
+    const isWebhook = !!secret && request.headers.get("x-push-webhook-secret") === secret;
+    const isTest = !isWebhook && body.action === "test";
+    if (!isWebhook && !isTest) return json({ error: "Unauthorized" }, 401);
+    let record = isWebhook ? body.record : null;
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !serviceRoleKey) return json({ error: "Push service is not configured." }, 500);
+    const admin = createClient(supabaseUrl, serviceRoleKey);
+    if (isTest) {
+      const token = request.headers.get("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+      if (!token) return json({ error: "Sign in before sending a test notification." }, 401);
+      const { data, error: authError } = await admin.auth.getUser(token);
+      if (authError || !data?.user) return json({ error: "The signed-in user could not be verified." }, 401);
+      record = {
+        id: `test-${crypto.randomUUID()}`,
+        user_id: data.user.id,
+        type: "system",
+        message: "This is a test push notification from Boopa.",
+      };
+    }
     if (!record?.user_id) return json({ error: "Notification record is incomplete." }, 400);
     const publicKey = Deno.env.get("VAPID_PUBLIC_KEY");
     const privateKey = Deno.env.get("VAPID_PRIVATE_KEY");
-    const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!publicKey || !privateKey || !supabaseUrl || !serviceRoleKey) return json({ error: "Push service is not configured." }, 500);
+    if (!publicKey || !privateKey) return json({ error: "Push service is not configured." }, 500);
     webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") || "mailto:admin@boopa.app", publicKey, privateKey);
-    const admin = createClient(supabaseUrl, serviceRoleKey);
     if (record.type === "message" && record.actor_id) {
       const cutoff = new Date(Date.now() - 60 * 1000).toISOString();
       const { data: activePresence, error: presenceError } = await admin
@@ -57,6 +75,7 @@ Deno.serve(async request => {
       tag: `boopa-${record.id || `${type}-${record.user_id}`}`,
       notificationId: record.id || null,
       senderId: record.actor_id || null,
+      test: isTest,
       data: { senderId: record.actor_id || null, notificationId: record.id || null },
     };
     const deliveries = await Promise.all((subscriptions || []).map(async subscription => {
@@ -79,6 +98,8 @@ Deno.serve(async request => {
     }));
     const failed = deliveries.filter(delivery => !delivery.ok && !delivery.expired).length;
     if (failed) return json({ error: "One or more phone notifications could not be delivered.", sent: deliveries.filter(delivery => delivery.ok).length, failed }, 502);
-    return json({ sent: deliveries.filter(delivery => delivery.ok).length, removed: deliveries.filter(delivery => delivery.expired).length });
+    const sent = deliveries.filter(delivery => delivery.ok).length;
+    if (isTest && !sent) return json({ error: "No active push subscriptions were found for this account.", sent: 0 }, 409);
+    return json({ sent, removed: deliveries.filter(delivery => delivery.expired).length });
   } catch (error) { console.error("PUSH_NOTIFICATION_FAILED", error.message || "unknown error"); return json({ error: "Push notification delivery failed." }, 500); }
 });
