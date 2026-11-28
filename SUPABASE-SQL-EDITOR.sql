@@ -165,10 +165,17 @@ create table if not exists public.push_subscriptions (
   updated_at timestamptz not null default now(),
   unique (user_id, endpoint)
 );
+alter table public.push_subscriptions
+  add column if not exists user_agent text;
 alter table public.push_subscriptions enable row level security;
 drop policy if exists "Users manage their push subscriptions" on public.push_subscriptions;
-create policy "Users manage their push subscriptions" on public.push_subscriptions for all
+create policy "Users manage their push subscriptions" on public.push_subscriptions for all to authenticated
   using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Boopa guard push subscription ownership" on public.push_subscriptions;
+create policy "Boopa guard push subscription ownership"
+  on public.push_subscriptions as restrictive for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 revoke all on public.push_subscriptions from public, anon, authenticated;
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
@@ -444,6 +451,778 @@ exception when duplicate_object then null;
 end
 $$;
 alter table public.messages replica identity full;
+
+-- Statuses, Campus Trending, and their supporting relations.
+-- Stop rather than creating duplicate canonical data alongside likely equivalents.
+do $$
+declare
+  candidate_tables text;
+begin
+  select string_agg(format('%I.%I', table_schema, table_name), ', ' order by table_schema, table_name)
+    into candidate_tables
+  from information_schema.tables
+  where table_type = 'BASE TABLE'
+    and table_schema not in (
+      'pg_catalog', 'information_schema', 'auth', 'storage',
+      'extensions', 'realtime', 'vault', 'graphql', 'graphql_public'
+    )
+    and (
+      (
+        table_name ~* '(campus|trending)'
+        and not (
+          table_schema = 'public'
+          and table_name in (
+            'campus_trending_posts',
+            'campus_trending_reactions',
+            'campus_trending_reports'
+          )
+        )
+      )
+      or (
+        table_name ~* '(status|stor(y|ies))'
+        and not (table_schema = 'public' and table_name = 'student_statuses')
+      )
+    );
+
+  if candidate_tables is not null then
+    raise exception
+      'Potential equivalent campus/status tables already exist: %. Inspect and reconcile them before continuing.',
+      candidate_tables;
+  end if;
+
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'profiles'
+      and column_name in ('id', 'university')
+    group by table_schema, table_name
+    having count(distinct column_name) = 2
+  ) then
+    raise exception 'Expected public.profiles(id, university) was not found; inspect the profile schema first.';
+  end if;
+end;
+$$;
+
+create table if not exists public.student_statuses (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null default '' check (char_length(body) <= 1000),
+  media_path text,
+  media_type text check (media_type in ('image', 'video')),
+  media_mime_type text check (
+    media_mime_type in ('image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm')
+  ),
+  media_duration_seconds integer,
+  hashtags text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  expires_at timestamptz generated always as (created_at + interval '24 hours') stored,
+  constraint student_status_has_content check (char_length(btrim(body)) > 0 or media_path is not null),
+  constraint student_status_media_metadata check (
+    (media_path is null and media_type is null and media_mime_type is null and media_duration_seconds is null)
+    or (
+      media_path is not null
+      and media_type is not null
+      and media_mime_type is not null
+      and (
+        (media_type = 'image' and media_mime_type in ('image/jpeg', 'image/png', 'image/webp') and media_duration_seconds is null)
+        or (media_type = 'video' and media_mime_type in ('video/mp4', 'video/webm') and media_duration_seconds between 1 and 60)
+      )
+    )
+  ),
+  constraint student_status_media_owner_path check (
+    media_path is null or media_path like author_id::text || '/%'
+  ),
+  constraint student_status_hashtag_limit check (cardinality(hashtags) <= 20)
+);
+
+create table if not exists public.campus_trending_posts (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null references public.profiles(id) on delete cascade,
+  university text not null check (char_length(btrim(university)) between 1 and 200),
+  body text not null default '' check (char_length(body) <= 5000),
+  media_path text,
+  media_type text check (media_type in ('image', 'video')),
+  media_mime_type text check (
+    media_mime_type in ('image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm')
+  ),
+  media_duration_seconds integer,
+  hashtags text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  constraint campus_post_has_content check (char_length(btrim(body)) > 0 or media_path is not null),
+  constraint campus_post_media_metadata check (
+    (media_path is null and media_type is null and media_mime_type is null and media_duration_seconds is null)
+    or (
+      media_path is not null
+      and media_type is not null
+      and media_mime_type is not null
+      and (
+        (media_type = 'image' and media_mime_type in ('image/jpeg', 'image/png', 'image/webp') and media_duration_seconds is null)
+        or (media_type = 'video' and media_mime_type in ('video/mp4', 'video/webm') and media_duration_seconds between 1 and 60)
+      )
+    )
+  ),
+  constraint campus_post_media_owner_path check (
+    media_path is null or media_path like author_id::text || '/%'
+  ),
+  constraint campus_post_hashtag_limit check (cardinality(hashtags) <= 20)
+);
+
+create table if not exists public.campus_trending_reactions (
+  post_id uuid not null references public.campus_trending_posts(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (post_id, user_id)
+);
+
+create table if not exists public.campus_trending_reports (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.campus_trending_posts(id) on delete cascade,
+  reporter_id uuid not null references public.profiles(id) on delete cascade,
+  reason text not null check (
+    reason in ('inappropriate', 'misleading', 'harassment', 'unsafe', 'other')
+  ),
+  details text not null default '' check (char_length(details) <= 1000),
+  created_at timestamptz not null default now(),
+  constraint campus_report_once_per_user unique (post_id, reporter_id)
+);
+
+-- Existing relations must match the expected owner keys and status expiry semantics.
+do $$
+declare
+  target_table regclass;
+  id_column smallint;
+  owner_column smallint;
+  profile_id_column smallint;
+  expiration_expression text;
+  pk_exists boolean;
+begin
+  select attnum into profile_id_column
+  from pg_attribute
+  where attrelid = 'public.profiles'::regclass
+    and attname = 'id'
+    and not attisdropped;
+
+  target_table := 'public.student_statuses'::regclass;
+  select attnum into id_column
+  from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
+  select attnum into owner_column
+  from pg_attribute where attrelid = target_table and attname = 'author_id' and not attisdropped;
+  if id_column is null or owner_column is null then
+    raise exception 'public.student_statuses is missing id or author_id; inspect and migrate it manually.';
+  end if;
+  select exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and contype = 'p' and conkey = array[id_column]
+  ) into pk_exists;
+  if exists (select 1 from pg_constraint where conrelid = target_table and contype = 'p') and not pk_exists then
+    raise exception 'public.student_statuses has an incompatible primary key.';
+  elsif not pk_exists then
+    alter table public.student_statuses add constraint student_statuses_pkey primary key (id);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and confrelid = 'public.profiles'::regclass
+      and contype = 'f' and conkey = array[owner_column] and confkey = array[profile_id_column]
+  ) then
+    alter table public.student_statuses
+      add constraint student_statuses_author_id_fkey
+      foreign key (author_id) references public.profiles(id) on delete cascade;
+  end if;
+  select generation_expression into expiration_expression
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'student_statuses'
+    and column_name = 'expires_at'
+    and is_generated = 'ALWAYS';
+  if expiration_expression is null
+     or expiration_expression not ilike '%created_at%'
+     or not (
+       expiration_expression ilike '%24%'
+       or expiration_expression ilike '%1 day%'
+     ) then
+    raise exception 'public.student_statuses.expires_at must be generated from created_at plus 24 hours; inspect its current definition.';
+  end if;
+
+  target_table := 'public.campus_trending_posts'::regclass;
+  select attnum into id_column
+  from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
+  select attnum into owner_column
+  from pg_attribute where attrelid = target_table and attname = 'author_id' and not attisdropped;
+  if id_column is null or owner_column is null then
+    raise exception 'public.campus_trending_posts is missing id or author_id; inspect and migrate it manually.';
+  end if;
+  select exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and contype = 'p' and conkey = array[id_column]
+  ) into pk_exists;
+  if exists (select 1 from pg_constraint where conrelid = target_table and contype = 'p') and not pk_exists then
+    raise exception 'public.campus_trending_posts has an incompatible primary key.';
+  elsif not pk_exists then
+    alter table public.campus_trending_posts add constraint campus_trending_posts_pkey primary key (id);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and confrelid = 'public.profiles'::regclass
+      and contype = 'f' and conkey = array[owner_column] and confkey = array[profile_id_column]
+  ) then
+    alter table public.campus_trending_posts
+      add constraint campus_trending_posts_author_id_fkey
+      foreign key (author_id) references public.profiles(id) on delete cascade;
+  end if;
+end;
+$$;
+
+-- Complete keys on any already-present support tables without touching rows.
+do $$
+declare
+  target_table regclass;
+  id_column smallint;
+  first_column smallint;
+  second_column smallint;
+  endpoint_column smallint;
+  profile_id_column smallint;
+  post_id_column smallint;
+  pk_exists boolean;
+begin
+  select attnum into profile_id_column
+  from pg_attribute
+  where attrelid = 'public.profiles'::regclass
+    and attname = 'id'
+    and not attisdropped;
+  select attnum into post_id_column
+  from pg_attribute
+  where attrelid = 'public.campus_trending_posts'::regclass
+    and attname = 'id'
+    and not attisdropped;
+
+  target_table := 'public.campus_trending_reactions'::regclass;
+  select attnum into first_column
+  from pg_attribute where attrelid = target_table and attname = 'post_id' and not attisdropped;
+  select attnum into second_column
+  from pg_attribute where attrelid = target_table and attname = 'user_id' and not attisdropped;
+  if first_column is null or second_column is null then
+    raise exception 'public.campus_trending_reactions is missing post_id or user_id.';
+  end if;
+  select exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and contype = 'p'
+      and conkey = array[first_column, second_column]
+  ) into pk_exists;
+  if exists (select 1 from pg_constraint where conrelid = target_table and contype = 'p') and not pk_exists then
+    raise exception 'public.campus_trending_reactions has an incompatible primary key.';
+  elsif not pk_exists then
+    alter table public.campus_trending_reactions
+      add constraint campus_trending_reactions_pkey primary key (post_id, user_id);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and confrelid = 'public.campus_trending_posts'::regclass
+      and contype = 'f' and conkey = array[first_column] and confkey = array[post_id_column]
+  ) then
+    alter table public.campus_trending_reactions
+      add constraint campus_trending_reactions_post_id_fkey
+      foreign key (post_id) references public.campus_trending_posts(id) on delete cascade;
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and confrelid = 'public.profiles'::regclass
+      and contype = 'f' and conkey = array[second_column] and confkey = array[profile_id_column]
+  ) then
+    alter table public.campus_trending_reactions
+      add constraint campus_trending_reactions_user_id_fkey
+      foreign key (user_id) references public.profiles(id) on delete cascade;
+  end if;
+
+  target_table := 'public.campus_trending_reports'::regclass;
+  select attnum into id_column
+  from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
+  select attnum into first_column
+  from pg_attribute where attrelid = target_table and attname = 'post_id' and not attisdropped;
+  select attnum into second_column
+  from pg_attribute where attrelid = target_table and attname = 'reporter_id' and not attisdropped;
+  if id_column is null or first_column is null or second_column is null then
+    raise exception 'public.campus_trending_reports is missing id, post_id, or reporter_id.';
+  end if;
+  select exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and contype = 'p' and conkey = array[id_column]
+  ) into pk_exists;
+  if exists (select 1 from pg_constraint where conrelid = target_table and contype = 'p') and not pk_exists then
+    raise exception 'public.campus_trending_reports has an incompatible primary key.';
+  elsif not pk_exists then
+    alter table public.campus_trending_reports
+      add constraint campus_trending_reports_pkey primary key (id);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and confrelid = 'public.campus_trending_posts'::regclass
+      and contype = 'f' and conkey = array[first_column] and confkey = array[post_id_column]
+  ) then
+    alter table public.campus_trending_reports
+      add constraint campus_trending_reports_post_id_fkey
+      foreign key (post_id) references public.campus_trending_posts(id) on delete cascade;
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and confrelid = 'public.profiles'::regclass
+      and contype = 'f' and conkey = array[second_column] and confkey = array[profile_id_column]
+  ) then
+    alter table public.campus_trending_reports
+      add constraint campus_trending_reports_reporter_id_fkey
+      foreign key (reporter_id) references public.profiles(id) on delete cascade;
+  end if;
+
+  target_table := 'public.push_subscriptions'::regclass;
+  select attnum into id_column
+  from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
+  select attnum into first_column
+  from pg_attribute where attrelid = target_table and attname = 'user_id' and not attisdropped;
+  select attnum into endpoint_column
+  from pg_attribute where attrelid = target_table and attname = 'endpoint' and not attisdropped;
+  if id_column is null or first_column is null or endpoint_column is null then
+    raise exception 'public.push_subscriptions is missing id, user_id, or endpoint.';
+  end if;
+  select exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and contype = 'p' and conkey = array[id_column]
+  ) into pk_exists;
+  if exists (select 1 from pg_constraint where conrelid = target_table and contype = 'p') and not pk_exists then
+    raise exception 'public.push_subscriptions has an incompatible primary key.';
+  elsif not pk_exists then
+    alter table public.push_subscriptions
+      add constraint push_subscriptions_pkey primary key (id);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and confrelid = 'public.profiles'::regclass
+      and contype = 'f' and conkey = array[first_column] and confkey = array[profile_id_column]
+  ) then
+    alter table public.push_subscriptions
+      add constraint push_subscriptions_user_id_fkey
+      foreign key (user_id) references public.profiles(id) on delete cascade;
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = target_table and contype = 'u'
+      and conkey = array[first_column, endpoint_column]
+  ) then
+    raise exception 'public.push_subscriptions must have a unique (user_id, endpoint) constraint.';
+  end if;
+end;
+$$;
+
+create index if not exists student_statuses_active_idx
+  on public.student_statuses (expires_at desc, created_at desc);
+create index if not exists student_statuses_hashtags_idx
+  on public.student_statuses using gin (hashtags);
+create unique index if not exists student_statuses_media_path_idx
+  on public.student_statuses (media_path) where media_path is not null;
+create index if not exists campus_trending_posts_university_created_idx
+  on public.campus_trending_posts (lower(btrim(university)), created_at desc);
+create index if not exists campus_trending_posts_hashtags_idx
+  on public.campus_trending_posts using gin (hashtags);
+create unique index if not exists campus_trending_posts_media_path_idx
+  on public.campus_trending_posts (media_path) where media_path is not null;
+create index if not exists campus_trending_reactions_post_idx
+  on public.campus_trending_reactions (post_id);
+create index if not exists push_subscriptions_user_idx
+  on public.push_subscriptions (user_id);
+
+create or replace function public.set_social_content_created_at()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $$
+begin
+  new.created_at := now();
+  return new;
+end;
+$$;
+revoke all on function public.set_social_content_created_at() from public, anon, authenticated;
+
+drop trigger if exists student_statuses_set_created_at on public.student_statuses;
+create trigger student_statuses_set_created_at
+before insert on public.student_statuses
+for each row execute function public.set_social_content_created_at();
+drop trigger if exists campus_trending_posts_set_created_at on public.campus_trending_posts;
+create trigger campus_trending_posts_set_created_at
+before insert on public.campus_trending_posts
+for each row execute function public.set_social_content_created_at();
+
+alter table public.student_statuses enable row level security;
+alter table public.campus_trending_posts enable row level security;
+alter table public.campus_trending_reactions enable row level security;
+alter table public.campus_trending_reports enable row level security;
+alter table storage.objects enable row level security;
+
+drop policy if exists "Students read active statuses" on public.student_statuses;
+create policy "Students read active statuses"
+  on public.student_statuses for select to authenticated
+  using (expires_at > now());
+drop policy if exists "Students create their own statuses" on public.student_statuses;
+create policy "Students create their own statuses"
+  on public.student_statuses for insert to authenticated
+  with check (
+    author_id = auth.uid()
+    and (media_path is null or (storage.foldername(media_path))[1] = auth.uid()::text)
+  );
+drop policy if exists "Students delete their own statuses" on public.student_statuses;
+create policy "Students delete their own statuses"
+  on public.student_statuses for delete to authenticated
+  using (author_id = auth.uid());
+drop policy if exists "Boopa guard active status reads" on public.student_statuses;
+create policy "Boopa guard active status reads"
+  on public.student_statuses as restrictive for select to authenticated
+  using (expires_at > now());
+drop policy if exists "Boopa guard status inserts" on public.student_statuses;
+create policy "Boopa guard status inserts"
+  on public.student_statuses as restrictive for insert to authenticated
+  with check (
+    author_id = auth.uid()
+    and (media_path is null or (storage.foldername(media_path))[1] = auth.uid()::text)
+  );
+drop policy if exists "Boopa guard status deletes" on public.student_statuses;
+create policy "Boopa guard status deletes"
+  on public.student_statuses as restrictive for delete to authenticated
+  using (author_id = auth.uid());
+
+drop policy if exists "Students read their campus posts" on public.campus_trending_posts;
+create policy "Students read their campus posts"
+  on public.campus_trending_posts for select to authenticated
+  using (
+    author_id = auth.uid()
+    or lower(btrim(university)) = lower(btrim(coalesce(
+      (select p.university from public.profiles p where p.id = auth.uid()),
+      ''
+    )))
+  );
+drop policy if exists "Students create posts for their campus" on public.campus_trending_posts;
+create policy "Students create posts for their campus"
+  on public.campus_trending_posts for insert to authenticated
+  with check (
+    author_id = auth.uid()
+    and lower(btrim(university)) = lower(btrim(coalesce(
+      (select p.university from public.profiles p where p.id = auth.uid()),
+      ''
+    )))
+    and (media_path is null or (storage.foldername(media_path))[1] = auth.uid()::text)
+  );
+drop policy if exists "Students update their own campus posts" on public.campus_trending_posts;
+create policy "Students update their own campus posts"
+  on public.campus_trending_posts for update to authenticated
+  using (author_id = auth.uid())
+  with check (
+    author_id = auth.uid()
+    and lower(btrim(university)) = lower(btrim(coalesce(
+      (select p.university from public.profiles p where p.id = auth.uid()),
+      ''
+    )))
+    and (media_path is null or (storage.foldername(media_path))[1] = auth.uid()::text)
+  );
+drop policy if exists "Students delete their own campus posts" on public.campus_trending_posts;
+create policy "Students delete their own campus posts"
+  on public.campus_trending_posts for delete to authenticated
+  using (author_id = auth.uid());
+drop policy if exists "Boopa guard campus post reads" on public.campus_trending_posts;
+create policy "Boopa guard campus post reads"
+  on public.campus_trending_posts as restrictive for select to authenticated
+  using (
+    author_id = auth.uid()
+    or lower(btrim(university)) = lower(btrim(coalesce(
+      (select p.university from public.profiles p where p.id = auth.uid()),
+      ''
+    )))
+  );
+drop policy if exists "Boopa guard campus post inserts" on public.campus_trending_posts;
+create policy "Boopa guard campus post inserts"
+  on public.campus_trending_posts as restrictive for insert to authenticated
+  with check (
+    author_id = auth.uid()
+    and lower(btrim(university)) = lower(btrim(coalesce(
+      (select p.university from public.profiles p where p.id = auth.uid()),
+      ''
+    )))
+    and (media_path is null or (storage.foldername(media_path))[1] = auth.uid()::text)
+  );
+drop policy if exists "Boopa guard campus post updates" on public.campus_trending_posts;
+create policy "Boopa guard campus post updates"
+  on public.campus_trending_posts as restrictive for update to authenticated
+  using (author_id = auth.uid())
+  with check (
+    author_id = auth.uid()
+    and lower(btrim(university)) = lower(btrim(coalesce(
+      (select p.university from public.profiles p where p.id = auth.uid()),
+      ''
+    )))
+    and (media_path is null or (storage.foldername(media_path))[1] = auth.uid()::text)
+  );
+drop policy if exists "Boopa guard campus post deletes" on public.campus_trending_posts;
+create policy "Boopa guard campus post deletes"
+  on public.campus_trending_posts as restrictive for delete to authenticated
+  using (author_id = auth.uid());
+
+drop policy if exists "Students read campus post reactions" on public.campus_trending_reactions;
+create policy "Students read campus post reactions"
+  on public.campus_trending_reactions for select to authenticated
+  using (exists (
+    select 1 from public.campus_trending_posts post where post.id = post_id
+  ));
+drop policy if exists "Students react to campus posts" on public.campus_trending_reactions;
+create policy "Students react to campus posts"
+  on public.campus_trending_reactions for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.campus_trending_posts post
+      where post.id = post_id
+        and lower(btrim(post.university)) = lower(btrim(coalesce(
+          (select p.university from public.profiles p where p.id = auth.uid()),
+          ''
+        )))
+    )
+  );
+drop policy if exists "Students remove their own campus reactions" on public.campus_trending_reactions;
+create policy "Students remove their own campus reactions"
+  on public.campus_trending_reactions for delete to authenticated
+  using (user_id = auth.uid());
+drop policy if exists "Boopa guard campus reaction reads" on public.campus_trending_reactions;
+create policy "Boopa guard campus reaction reads"
+  on public.campus_trending_reactions as restrictive for select to authenticated
+  using (exists (
+    select 1 from public.campus_trending_posts post where post.id = post_id
+  ));
+drop policy if exists "Boopa guard campus reaction inserts" on public.campus_trending_reactions;
+create policy "Boopa guard campus reaction inserts"
+  on public.campus_trending_reactions as restrictive for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.campus_trending_posts post
+      where post.id = post_id
+        and lower(btrim(post.university)) = lower(btrim(coalesce(
+          (select p.university from public.profiles p where p.id = auth.uid()),
+          ''
+        )))
+    )
+  );
+drop policy if exists "Boopa guard campus reaction deletes" on public.campus_trending_reactions;
+create policy "Boopa guard campus reaction deletes"
+  on public.campus_trending_reactions as restrictive for delete to authenticated
+  using (user_id = auth.uid());
+
+drop policy if exists "Students read their own campus reports" on public.campus_trending_reports;
+create policy "Students read their own campus reports"
+  on public.campus_trending_reports for select to authenticated
+  using (reporter_id = auth.uid());
+drop policy if exists "Students report visible campus posts" on public.campus_trending_reports;
+create policy "Students report visible campus posts"
+  on public.campus_trending_reports for insert to authenticated
+  with check (
+    reporter_id = auth.uid()
+    and exists (
+      select 1 from public.campus_trending_posts post
+      where post.id = post_id
+        and post.author_id <> auth.uid()
+        and lower(btrim(post.university)) = lower(btrim(coalesce(
+          (select p.university from public.profiles p where p.id = auth.uid()),
+          ''
+        )))
+    )
+  );
+drop policy if exists "Boopa guard campus report reads" on public.campus_trending_reports;
+create policy "Boopa guard campus report reads"
+  on public.campus_trending_reports as restrictive for select to authenticated
+  using (reporter_id = auth.uid());
+drop policy if exists "Boopa guard campus report inserts" on public.campus_trending_reports;
+create policy "Boopa guard campus report inserts"
+  on public.campus_trending_reports as restrictive for insert to authenticated
+  with check (
+    reporter_id = auth.uid()
+    and exists (
+      select 1 from public.campus_trending_posts post
+      where post.id = post_id
+        and post.author_id <> auth.uid()
+        and lower(btrim(post.university)) = lower(btrim(coalesce(
+          (select p.university from public.profiles p where p.id = auth.uid()),
+          ''
+        )))
+    )
+  );
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'boopa-social-media',
+  'boopa-social-media',
+  false,
+  26214400,
+  array['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']
+)
+on conflict (id) do nothing;
+
+do $$
+declare
+  bucket_public boolean;
+  bucket_size bigint;
+  bucket_mime_types text[];
+  expected_mime_types text[] := array[
+    'image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm'
+  ];
+begin
+  select b.public, b.file_size_limit, b.allowed_mime_types
+    into bucket_public, bucket_size, bucket_mime_types
+  from storage.buckets b
+  where b.id = 'boopa-social-media';
+
+  if bucket_public
+     or bucket_size is null
+     or bucket_size > 26214400
+     or bucket_mime_types is null
+     or not (bucket_mime_types @> expected_mime_types)
+     or not (expected_mime_types @> bucket_mime_types) then
+    raise exception
+      'Existing boopa-social-media bucket settings are incompatible; review them manually before continuing.';
+  end if;
+end;
+$$;
+
+drop policy if exists "Students read visible social media" on storage.objects;
+create policy "Students read visible social media"
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'boopa-social-media'
+    and (
+      exists (
+        select 1 from public.student_statuses status
+        where status.media_path = name and status.expires_at > now()
+      )
+      or exists (
+        select 1 from public.campus_trending_posts post
+        where post.media_path = name
+          and (
+            post.author_id = auth.uid()
+            or lower(btrim(post.university)) = lower(btrim(coalesce(
+              (select p.university from public.profiles p where p.id = auth.uid()),
+              ''
+            )))
+          )
+      )
+    )
+  );
+drop policy if exists "Students upload their own social media" on storage.objects;
+create policy "Students upload their own social media"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'boopa-social-media'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and (
+      exists (
+        select 1 from public.student_statuses status
+        where status.media_path = name
+          and status.author_id = auth.uid()
+          and status.expires_at > now()
+      )
+      or exists (
+        select 1 from public.campus_trending_posts post
+        where post.media_path = name and post.author_id = auth.uid()
+      )
+    )
+  );
+drop policy if exists "Students delete their own social media" on storage.objects;
+create policy "Students delete their own social media"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'boopa-social-media'
+    and (storage.foldername(name))[1] = auth.uid()::text
+    and not exists (
+      select 1 from public.student_statuses status
+      where status.media_path = name and status.expires_at > now()
+    )
+    and not exists (
+      select 1 from public.campus_trending_posts post
+      where post.media_path = name
+    )
+  );
+drop policy if exists "Boopa guard social media reads" on storage.objects;
+create policy "Boopa guard social media reads"
+  on storage.objects as restrictive for select to public
+  using (
+    bucket_id <> 'boopa-social-media'
+    or (
+      auth.role() = 'authenticated'
+      and (
+        exists (
+          select 1 from public.student_statuses status
+          where status.media_path = name and status.expires_at > now()
+        )
+        or exists (
+          select 1 from public.campus_trending_posts post
+          where post.media_path = name
+            and (
+              post.author_id = auth.uid()
+              or lower(btrim(post.university)) = lower(btrim(coalesce(
+                (select p.university from public.profiles p where p.id = auth.uid()),
+                ''
+              )))
+            )
+        )
+      )
+    )
+  );
+drop policy if exists "Boopa guard social media inserts" on storage.objects;
+create policy "Boopa guard social media inserts"
+  on storage.objects as restrictive for insert to public
+  with check (
+    bucket_id <> 'boopa-social-media'
+    or (
+      auth.role() = 'authenticated'
+      and (storage.foldername(name))[1] = auth.uid()::text
+      and (
+        exists (
+          select 1 from public.student_statuses status
+          where status.media_path = name
+            and status.author_id = auth.uid()
+            and status.expires_at > now()
+        )
+        or exists (
+          select 1 from public.campus_trending_posts post
+          where post.media_path = name and post.author_id = auth.uid()
+        )
+      )
+    )
+  );
+drop policy if exists "Boopa guard social media updates" on storage.objects;
+create policy "Boopa guard social media updates"
+  on storage.objects as restrictive for update to public
+  using (bucket_id <> 'boopa-social-media')
+  with check (bucket_id <> 'boopa-social-media');
+drop policy if exists "Boopa guard social media deletes" on storage.objects;
+create policy "Boopa guard social media deletes"
+  on storage.objects as restrictive for delete to public
+  using (
+    bucket_id <> 'boopa-social-media'
+    or (
+      auth.role() = 'authenticated'
+      and (storage.foldername(name))[1] = auth.uid()::text
+      and not exists (
+        select 1 from public.student_statuses status
+        where status.media_path = name and status.expires_at > now()
+      )
+      and not exists (
+        select 1 from public.campus_trending_posts post
+        where post.media_path = name
+      )
+    )
+  );
+
+revoke all on public.student_statuses, public.campus_trending_posts,
+  public.campus_trending_reactions, public.campus_trending_reports
+  from public, anon, authenticated;
+grant usage on schema public to authenticated;
+grant select, insert, delete on public.student_statuses to authenticated;
+grant select, insert, update, delete on public.campus_trending_posts to authenticated;
+grant select, insert, delete on public.campus_trending_reactions to authenticated;
+grant select, insert on public.campus_trending_reports to authenticated;
 
 notify pgrst, 'reload schema';
 commit;

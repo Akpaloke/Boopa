@@ -1436,7 +1436,7 @@ function CampusTrending({profile,filter,onHashtag}){
     }catch(err){
       const missingTable=err.code==="PGRST205"&&String(err.message||"").includes("public.campus_trending_posts");
       setError(missingTable
-        ?"PostgREST cannot resolve public.campus_trending_posts (PGRST205). The migration may be unapplied or the API schema cache may be stale. Check the table in Supabase, then apply the migration if it is missing or reload the schema cache if it exists."
+        ?"PostgREST cannot resolve public.campus_trending_posts (PGRST205). Check for an equivalent table first; if missing, review supabase/migrations/202611280300_repair_social_schema.sql. If the table already exists with the expected schema, run NOTIFY pgrst, 'reload schema' in Supabase SQL Editor."
         :err.message||"Unable to load campus posts.");
     }
     finally{setLoading(false);}

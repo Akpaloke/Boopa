@@ -166,77 +166,134 @@ https://boopa-con.vercel.app/api/payments/paystack-webhook
 
 ## Student statuses and Campus Trending
 
-The migration `supabase/migrations/202611280100_statuses_campus_trending.sql`
-adds the status and campus-post tables, hashtag arrays, reactions, reports,
-RLS policies, and a private `boopa-social-media` Storage bucket. Review it and
-apply it to the Supabase project before deploying the updated frontend. Do not
-run it against another project: Campus Trending access is enforced against the
-university stored on each signed-in student's existing `profiles` row.
+The original feature migration
+`supabase/migrations/202611280100_statuses_campus_trending.sql` defines the
+statuses, campus posts, reactions, reports, RLS policies, and private media
+bucket. The consolidated `SUPABASE-SQL-EDITOR.sql` now includes the same
+feature schema, an alternate-table preflight, and a guarded
+`push_subscriptions.user_agent` addition. Review the live schema before
+applying the SQL Editor script.
 
 The Campus Trending query uses `public.campus_trending_posts`, matching the
 table and author foreign key defined by the migration. `PGRST205` means
 PostgREST cannot currently resolve that relation; it does not distinguish an
-unapplied migration from a stale schema cache.
+unapplied migration from a stale schema cache. Likewise, a PostgREST missing
+column error for `user_agent` does not distinguish a missing database column
+from a stale schema cache.
 
-First run these read-only checks in Supabase SQL Editor. The first checks
-whether the expected table exists; the second lists its actual columns. Also
-review the public tables query to avoid creating an equivalent duplicate:
+Run these read-only checks in Supabase SQL Editor before applying the repair.
+They inspect candidate table names, actual columns, foreign keys/constraints,
+indexes, RLS policies, table RLS flags, and the media bucket configuration.
+Review every candidate table; do not assume a similarly named table is unused.
 
 ```sql
-select to_regclass('public.campus_trending_posts') as campus_trending_posts;
-
-select column_name, data_type
-from information_schema.columns
-where table_schema = 'public'
-  and table_name = 'campus_trending_posts'
-order by ordinal_position;
-
 select table_schema, table_name
 from information_schema.tables
+where table_type = 'BASE TABLE'
+  and table_schema not in (
+    'pg_catalog', 'information_schema', 'auth', 'storage',
+    'extensions', 'realtime', 'vault', 'graphql', 'graphql_public'
+  )
+  and (
+    table_name ilike '%campus%'
+    or table_name ilike '%trending%'
+    or table_name ilike '%status%'
+    or table_name ilike '%stor%'
+    or table_name = 'posts'
+    or table_name = 'push_subscriptions'
+  )
+order by table_schema, table_name;
+
+select column_name, data_type, is_nullable, is_generated, generation_expression
+from information_schema.columns
 where table_schema = 'public'
-  and table_type = 'BASE TABLE'
-  and (table_name ilike '%campus%' or table_name ilike '%trending%')
-order by table_name;
+  and table_name in (
+    'profiles', 'posts', 'campus_trending_posts',
+    'student_statuses', 'push_subscriptions'
+  )
+order by table_name, ordinal_position;
+
+select c.conrelid::regclass as table_name, c.conname, c.contype,
+       pg_get_constraintdef(c.oid) as definition
+from pg_constraint c
+where c.conrelid in (
+  select to_regclass('public.campus_trending_posts')
+  union all select to_regclass('public.student_statuses')
+  union all select to_regclass('public.push_subscriptions')
+)
+order by table_name, c.contype, c.conname;
+
+select schemaname, tablename, indexname, indexdef
+from pg_indexes
+where schemaname = 'public'
+  and tablename in ('campus_trending_posts', 'student_statuses', 'push_subscriptions')
+order by tablename, indexname;
+
+select schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
+from pg_policies
+where (schemaname = 'public' and tablename in (
+         'campus_trending_posts', 'student_statuses', 'push_subscriptions'
+       ))
+   or (schemaname = 'storage' and tablename = 'objects'
+       and policyname ilike '%social media%')
+order by schemaname, tablename, policyname;
+
+select n.nspname as schema_name, c.relname as table_name, c.relrowsecurity
+from pg_class c
+join pg_namespace n on n.oid = c.relnamespace
+where (n.nspname = 'public' and c.relname in (
+         'campus_trending_posts', 'student_statuses', 'push_subscriptions'
+       ))
+   or (n.nspname = 'storage' and c.relname = 'objects');
+
+select id, name, public, file_size_limit, allowed_mime_types
+from storage.buckets
+where id = 'boopa-social-media';
 ```
 
-The local migrations contain no alternate Campus Trending table; the live
-PostgREST endpoint currently reports `PGRST205` for the intended name.
-The existing `public.posts` table is the Communities feed (`community_id`,
-`body`, author, and timestamps); it has no campus/media/hashtag fields and is
-not equivalent, so Campus Trending remains a separate RLS-protected table.
-The migration adds author-to-profile foreign keys and indexes for campus/time,
-active status expiry, hashtags, and reactions. Its authenticated RLS policies
-allow status reads only while active, limit campus-post reads to the signed-in
-student's university (plus the author's own posts), and restrict writes/deletes
-to the authenticated owner.
+The local `public.posts` definition is the Communities feed
+(`community_id`, `body`, author, and timestamps), not a Campus Trending
+equivalent. The local push-subscription migration and SQL Editor script both
+already declare `user_agent text`; the reported API error therefore means the
+deployed database differs from that local definition or its API cache is stale.
+The actual live relation, columns, indexes, policies, and bucket settings still
+need to be confirmed with the read-only queries above.
 
-1. If `to_regclass` returns `NULL` and no equivalent campus feed exists, open
-   **Supabase Dashboard → SQL Editor**, review and run the full
-   `supabase/migrations/202611280100_statuses_campus_trending.sql` file. It
-   creates `student_statuses`, `campus_trending_posts`, related reaction/report
-   tables, RLS policies, and the private media bucket. Do not run it if an
-   equivalent table exists under another name; inspect/migrate that schema
-   deliberately instead.
-2. If the expected table already exists with the migration's columns, do not
-   create another table. Run this non-destructive schema-cache reload in SQL
-   Editor:
+If no equivalent campus/status tables exist and the expected relations are
+missing, review and run the complete `SUPABASE-SQL-EDITOR.sql` file in
+**Supabase Dashboard → SQL Editor**. Its social-schema section uses
+`CREATE TABLE IF NOT EXISTS`, checks likely alternate names and required
+profile columns, conditionally adds `user_agent`, preserves subscription
+rows, sets owner/campus/expiry RLS, validates any existing media bucket
+without overwriting its settings, and ends with a PostgREST reload
+notification. It aborts rather than guessing when a candidate alternate table
+or incompatible primary key is found. Do not also run the separate repair
+migration for the same setup.
 
-   ```sql
-   NOTIFY pgrst, 'reload schema';
-   ```
+If the tables and `user_agent` column exist with the expected definitions and
+only the schema cache is stale, do not rerun table DDL. Run:
 
-3. Check that `public` is listed under **Settings → API → Exposed schemas**.
-   The migration grants table access only to `authenticated`; do not grant
-   campus post access to `anon`. Verify using a signed-in session with:
-   `/rest/v1/campus_trending_posts?select=id&limit=0`; it should return HTTP
-   200. With no campus posts, the page displays its real empty state; a schema
-   error is shown separately and is never presented as an empty feed.
+```sql
+NOTIFY pgrst, 'reload schema';
+```
 
-Apply `supabase/migrations/202611280200_push_subscription_access.sql` after
-the push-subscription table-creation migration.
+Confirm `public` is listed under **Settings → API → Exposed schemas**. Use an
+authenticated session for
+`/rest/v1/campus_trending_posts?select=id&limit=0` and
+`/rest/v1/student_statuses?select=id&limit=0`; both should resolve. Do not
+grant either table to `anon`. If the tables are empty, the app shows the real
+empty state rather than treating a schema error as an empty feed.
 
-The migration sets the bucket limit to 25 MiB and allows JPEG, PNG, WebP, MP4,
-and WebM. `config.js` exposes `socialMediaMaxBytes` and
+For migration-based deployments, apply
+`supabase/migrations/202611280200_push_subscription_access.sql` after the
+push-subscription table-creation migration. The consolidated SQL Editor script
+already includes the corresponding authenticated owner-only access policies.
+
+The SQL Editor script creates a private media bucket with a 25 MiB limit and
+JPEG, PNG, WebP, MP4, and WebM MIME types. It does not overwrite an existing
+bucket's settings; the existing bucket must already be private, no larger than
+25 MiB, and use that exact MIME-type set or the script stops for manual review.
+`config.js` exposes `socialMediaMaxBytes` and
 `socialVideoMaxSeconds` for lower client-side limits; the configured values
 must not exceed 25 MiB and 60 seconds respectively unless the migration's
 bucket and database constraints are deliberately changed as well. Media
