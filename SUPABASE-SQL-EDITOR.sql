@@ -1,4 +1,5 @@
 -- BOOPA: run this entire script in Supabase SQL Editor.
+-- Include the final COMMIT; a partial selection can end inside a policy and fail to parse.
 -- It is safe to rerun and does not delete tables or user data.
 
 begin;
