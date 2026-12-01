@@ -39,7 +39,11 @@ On HTTPS, Boopa registers `/service-worker.js`; the browser creates a push
 subscription only after the user chooses **Enable on this device** from Alerts
 and grants permission. The public VAPID key is safe to expose in `config.js`;
 keep the private key only in the Supabase Edge Function environment
-(server-side only).
+(server-side only). Boopa waits for the worker to become active before
+subscribing. Registration, subscription checks, and database operations have
+bounded waits that surface an actionable error instead of leaving the setup
+indicator running indefinitely; the browser permission prompt has a longer
+wait because it requires a user decision.
 
 ```text
 VAPID_SUBJECT=mailto:admin@boopa.app
@@ -174,12 +178,45 @@ feature schema, an alternate-table preflight, and a guarded
 `push_subscriptions.user_agent` addition. Review the live schema before
 applying the SQL Editor script.
 
-The Campus Trending query uses `public.campus_trending_posts`, matching the
-table and author foreign key defined by the migration. `PGRST205` means
-PostgREST cannot currently resolve that relation; it does not distinguish an
-unapplied migration from a stale schema cache. Likewise, a PostgREST missing
-column error for `user_agent` does not distinguish a missing database column
-from a stale schema cache.
+Campus Trending loads `public.campus_trending_posts` and then fetches the
+referenced author profiles separately. This avoids making the feed depend on a
+PostgREST relationship-cache entry and maps at most one profile to each post.
+The intended data model still has `campus_trending_posts.author_id` referencing
+`profiles.id`. A `PGRST200` relationship error from an older frontend or
+another client means PostgREST does not currently resolve that relationship; it
+does not distinguish a missing foreign key from a stale schema cache. Likewise,
+a PostgREST missing-column error for `user_agent` does not distinguish a
+missing database column from a stale schema cache.
+
+To check the live Campus foreign key in Supabase SQL Editor:
+
+```sql
+select c.conname, pg_get_constraintdef(c.oid) as definition
+from pg_constraint c
+where c.conrelid = 'public.campus_trending_posts'::regclass
+  and c.confrelid = 'public.profiles'::regclass
+  and c.contype = 'f';
+```
+
+The expected definition is `FOREIGN KEY (author_id) REFERENCES profiles(id)`.
+If it exists, reload PostgREST's cache with
+`NOTIFY pgrst, 'reload schema';`. If it is absent, review the live table and
+author data first, then apply
+`supabase/migrations/202611280300_repair_social_schema.sql` after its documented
+preflight; that migration adds the intended relationship only when the
+compatible relationship is missing. Do not add a second, redundant foreign
+key.
+
+The configured project's read-only PostgREST probes currently show the older
+Campus shape (`user_id`, `content`, and `media_url`), not the frontend's
+canonical `author_id`, `body`, and `media_path`; the API also does not resolve
+`campus_trending_reactions` or `campus_trending_reports`. No post contents or
+user IDs were fetched during these checks. Review the preflight output, then
+apply the updated `SUPABASE-SQL-EDITOR.sql` if those results still match. It
+preserves the legacy columns and data, maps a UUID `user_id` to `author_id`,
+copies `content` into `body`, adds nullable canonical media fields, creates
+the missing support tables, and reloads PostgREST's schema cache. Legacy
+`media_url` values remain in place and are displayed directly by the frontend.
 
 Run these read-only checks in Supabase SQL Editor before applying the repair.
 They inspect candidate table names, actual columns, foreign keys/constraints,
@@ -266,9 +303,13 @@ missing, review and run the complete `SUPABASE-SQL-EDITOR.sql` file in
 profile columns, conditionally adds `user_agent`, preserves subscription
 rows, sets owner/campus/expiry RLS, validates any existing media bucket
 without overwriting its settings, and ends with a PostgREST reload
-notification. It aborts rather than guessing when a candidate alternate table
-or incompatible primary key is found. Do not also run the separate repair
-migration for the same setup.
+notification. For existing social tables it preserves old columns, fills a
+missing UUID `id`, and maps known UUID owner columns (`user_id`, `student_id`,
+`profile_id`, or `owner_id`) to `author_id`. An incompatible existing status
+expiry value is retained as `expires_at_legacy` before creating the generated
+24-hour `expires_at`. It stops if existing rows have no safe owner mapping or
+a required column has an incompatible type. Do not also run the separate
+repair migration for the same setup.
 
 If the tables and `user_agent` column exist with the expected definitions and
 only the schema cache is stale, do not rerun table DDL. Run:

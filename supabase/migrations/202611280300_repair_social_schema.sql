@@ -118,6 +118,31 @@ create table if not exists public.campus_trending_posts (
   constraint campus_post_hashtag_limit check (cardinality(hashtags) <= 20)
 );
 
+alter table public.campus_trending_posts
+  add column if not exists body text,
+  add column if not exists media_path text,
+  add column if not exists media_type text,
+  add column if not exists media_mime_type text,
+  add column if not exists media_duration_seconds integer,
+  add column if not exists hashtags text[] not null default '{}';
+
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'campus_trending_posts'
+      and column_name = 'content'
+  ) then
+    execute 'update public.campus_trending_posts set body = coalesce(body, content::text, '''') where body is null';
+  else
+    update public.campus_trending_posts set body = '' where body is null;
+  end if;
+  alter table public.campus_trending_posts alter column body set default '';
+  alter table public.campus_trending_posts alter column body set not null;
+end;
+$$;
+
 create table if not exists public.campus_trending_reactions (
   post_id uuid not null references public.campus_trending_posts(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -161,6 +186,10 @@ declare
   second_column smallint;
   profile_id_column smallint;
   pk_exists boolean;
+  legacy_owner_column text;
+  column_type text;
+  column_names text;
+  has_rows boolean;
 begin
   select attnum into profile_id_column
   from pg_attribute
@@ -201,9 +230,56 @@ begin
   target_table := 'public.campus_trending_posts'::regclass;
   select attnum into id_column from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
   select attnum into first_column from pg_attribute where attrelid = target_table and attname = 'author_id' and not attisdropped;
-  if id_column is null or first_column is null then
-    raise exception 'public.campus_trending_posts exists but is missing id or author_id; inspect and migrate it manually.';
+  if id_column is null then
+    raise exception 'public.campus_trending_posts is missing id; inspect and migrate it manually.';
   end if;
+  if first_column is null then
+    select column_name into legacy_owner_column
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'campus_trending_posts'
+      and column_name in ('user_id', 'student_id', 'profile_id', 'owner_id')
+      and data_type = 'uuid'
+    order by case column_name
+      when 'user_id' then 1
+      when 'student_id' then 2
+      when 'profile_id' then 3
+      else 4
+    end
+    limit 1;
+    alter table public.campus_trending_posts add column author_id uuid;
+    if legacy_owner_column is not null then
+      execute format(
+        'update public.campus_trending_posts set author_id = %I where author_id is null',
+        legacy_owner_column
+      );
+    else
+      select exists (select 1 from public.campus_trending_posts) into has_rows;
+      if has_rows then
+        select string_agg(format('%I (%s)', column_name, data_type), ', ' order by ordinal_position)
+          into column_names
+        from information_schema.columns
+        where table_schema = 'public' and table_name = 'campus_trending_posts';
+        raise exception
+          'public.campus_trending_posts has rows but no UUID owner column to map to author_id. Existing columns: %',
+          column_names;
+      end if;
+    end if;
+    select attnum into first_column
+    from pg_attribute where attrelid = target_table and attname = 'author_id' and not attisdropped;
+  else
+    select data_type into column_type
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'campus_trending_posts' and column_name = 'author_id';
+    if column_type <> 'uuid' then
+      raise exception 'public.campus_trending_posts.author_id exists but is not uuid; inspect before converting it.';
+    end if;
+  end if;
+  select exists (select 1 from public.campus_trending_posts where author_id is null) into has_rows;
+  if has_rows then
+    raise exception 'public.campus_trending_posts has rows without an identifiable author; assign authors before continuing.';
+  end if;
+  alter table public.campus_trending_posts alter column author_id set not null;
   select exists (
     select 1 from pg_constraint
     where conrelid = target_table and contype = 'p' and conkey = array[id_column]

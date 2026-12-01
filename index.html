@@ -692,17 +692,31 @@ const subscriptionUsesVapidKey = (subscription, expectedKey) => {
   const currentBytes = new Uint8Array(currentKey);
   return currentBytes.length === expectedKey.length && currentBytes.every((byte,index) => byte === expectedKey[index]);
 };
+const withPushTimeout = (promise, message, timeoutMs = 20000) => {
+  let timeoutId;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error(message)), timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timeoutId));
+};
 const ensureServiceWorkerRegistration = async () => {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return null;
-  try {
-    return await navigator.serviceWorker.register("/service-worker.js");
-  } catch (error) {
-    console.error("[Boopa Push] Service worker registration failed:", error);
-    return null;
-  }
+  await withPushTimeout(
+    navigator.serviceWorker.register("/service-worker.js"),
+    "Boopa could not finish registering its service worker. Check the connection and reload."
+  );
+  return withPushTimeout(
+    navigator.serviceWorker.ready,
+    "Boopa's service worker did not become active. Check that /service-worker.js is deployed and reload."
+  );
 };
 const getAuthenticatedUser = async () => {
-  const {data,error}=await requireClient().auth.getUser();
+  const {data,error}=await withPushTimeout(
+    requireClient().auth.getUser(),
+    "Checking your Boopa sign-in took too long. Check your connection and try again."
+  );
   if(error) throw error;
   return data?.user || null;
 };
@@ -716,14 +730,15 @@ const savePushSubscription = async (subscription) => {
   const p256dh=base64UrlToUint8Array(subscription.keys.p256dh);
   const auth=base64UrlToUint8Array(subscription.keys.auth);
   if(p256dh?.length!==65||auth?.length!==16) throw new Error("The browser returned invalid push encryption keys.");
-  const { error } = await requireClient().from("push_subscriptions").upsert({
+  const { error } = await withPushTimeout(requireClient().from("push_subscriptions").upsert({
     user_id:user.id,
     endpoint:subscription.endpoint,
     p256dh:subscription.keys.p256dh,
     auth:subscription.keys.auth,
     user_agent:navigator.userAgent || null,
     updated_at:new Date().toISOString()
-  }, { onConflict:"user_id,endpoint" });
+  }, { onConflict:"user_id,endpoint" }),
+  "Saving this device's push subscription took too long. Check your connection and try again.");
   if(error) throw error;
   return true;
 };
@@ -732,17 +747,33 @@ const clearPushSubscriptionForUser = async userId => {
   if(!user||user.id!==userId) throw new Error("Please log in again to update push notifications.");
   let subscription=null;
   if("serviceWorker" in navigator){
-    const registration=await navigator.serviceWorker.getRegistration("/");
-    subscription=registration&&await registration.pushManager.getSubscription();
+    const registration=await withPushTimeout(
+      navigator.serviceWorker.getRegistration("/"),
+      "Finding Boopa's service worker took too long. Reload and try again."
+    );
+    subscription=registration&&await withPushTimeout(
+      registration.pushManager.getSubscription(),
+      "Checking this device's browser subscription took too long. Reload and try again."
+    );
   }
   if(subscription){
-    const unsubscribed=await subscription.unsubscribe();
+    const unsubscribed=await withPushTimeout(
+      subscription.unsubscribe(),
+      "The browser took too long to turn off this device's push subscription."
+    );
     if(!unsubscribed) throw new Error("The browser could not turn off push notifications.");
-    const {error}=await requireClient().from("push_subscriptions").delete().eq("user_id",user.id).eq("endpoint",subscription.endpoint);
+    const {error}=await withPushTimeout(
+      requireClient().from("push_subscriptions").delete().eq("user_id",user.id).eq("endpoint",subscription.endpoint),
+      "Removing this device's saved push subscription took too long. Check your connection and try again."
+    );
     if(error) throw new Error("This device was unsubscribed, but its saved push subscription could not be removed.");
   }
 };
-const requestNotificationPermission = () => Notification.requestPermission().then(permission => permission);
+const requestNotificationPermission = () => withPushTimeout(
+  Notification.requestPermission(),
+  "The notification permission prompt did not finish. Check your browser settings and try again.",
+  60000
+);
 
 const initializePushNotifications = async ({ userId, enable = true, permissionPrompt = true } = {}) => {
   if(!userId) throw new Error("A signed-in user is required to initialize push notifications.");
@@ -762,13 +793,29 @@ const initializePushNotifications = async ({ userId, enable = true, permissionPr
     if(!registration) return {status:"UNSUPPORTED",enabled:false,message:"This browser could not register the Boopa service worker."};
     const keyBytes = base64UrlToUint8Array(BOOPA_CONFIG.pushVapidPublicKey);
     if(!keyBytes || keyBytes.length !== 65) throw new Error("The VAPID public key is invalid. Please redeploy Boopa with a valid key.");
-    let subscription = await registration.pushManager.getSubscription();
+    let subscription = await withPushTimeout(
+      registration.pushManager.getSubscription(),
+      "Checking this device's browser subscription took too long. Try reloading Boopa."
+    );
     if(subscription && !subscriptionUsesVapidKey(subscription,keyBytes)){
       await clearPushSubscriptionForUser(userId);
       subscription = null;
     }
     if(!subscription){
-      subscription = await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes});
+      const subscriptionPromise = registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes});
+      try {
+        subscription = await withPushTimeout(
+          subscriptionPromise,
+          "The browser took too long to create a push subscription. Check that notifications are allowed and try again."
+        );
+      } catch(error) {
+        if(error.message?.includes("too long to create a push subscription")) {
+          subscriptionPromise.then(value => value.unsubscribe()).catch(cleanupError => {
+            console.error("[Boopa Push] Timed-out subscription cleanup failed:", cleanupError);
+          });
+        }
+        throw error;
+      }
     }
     const json = subscription.toJSON();
     if(!json.endpoint||!json.keys?.p256dh||!json.keys?.auth) throw new Error("The browser did not return a complete push subscription.");
@@ -786,14 +833,22 @@ const getPushState = async userId => {
   if(base.status==="UNSUPPORTED") return {...base,enabled:false};
   if(base.status==="BLOCKED") return {...base,enabled:false};
   if(!BOOPA_CONFIG.pushVapidPublicKey) return {...base,enabled:false};
-  try {    const user=await getAuthenticatedUser();
-    if(!user||user.id!==userId) return {...base,enabled:false,message:"Please log in again to check push notifications."};    const registration = await ensureServiceWorkerRegistration();
+  try {
+    const user=await getAuthenticatedUser();
+    if(!user||user.id!==userId) return {...base,enabled:false,message:"Please log in again to check push notifications."};
+    const registration = await ensureServiceWorkerRegistration();
     if(!registration) return {...base,status:"ERROR",enabled:false,message:"Boopa could not register its service worker. Check HTTPS and reload."};
-    const subscription = await registration.pushManager.getSubscription();
+    const subscription = await withPushTimeout(
+      registration.pushManager.getSubscription(),
+      "Checking this device's browser subscription took too long. Try reloading Boopa."
+    );
     if(!subscription) return {...base,status:Notification.permission==="granted"?"SUPPORTED":"PERMISSION_REQUIRED",enabled:false};
     const publicKey = base64UrlToUint8Array(BOOPA_CONFIG.pushVapidPublicKey);
     if(!publicKey || !subscriptionUsesVapidKey(subscription,publicKey)) return {...base,status:"ERROR",enabled:false,message:"This device has a push subscription with a different VAPID key. Turn notifications off and on to reconnect it."};
-    const {data,error}=await requireClient().from("push_subscriptions").select("id").eq("user_id",userId).eq("endpoint",subscription.endpoint).maybeSingle();
+    const {data,error}=await withPushTimeout(
+      requireClient().from("push_subscriptions").select("id").eq("user_id",userId).eq("endpoint",subscription.endpoint).maybeSingle(),
+      "Checking the saved push subscription took too long. Check your connection and reload."
+    );
     if(error) throw error;
     return {...base,status:data?"ENABLED":base.status==="BLOCKED"?"BLOCKED":"SUPPORTED",enabled:!!data,subscription,message:data?"Notifications are enabled on this device.":"Notifications are allowed but are not enabled on this device."};
   } catch(error) {
@@ -815,14 +870,20 @@ const autoEnablePushIfAllowed = async userId => {
 };
 const sendTestPush = async () => {
   const client=requireClient();
-  const {data,error}=await client.auth.getSession();
+  const {data,error}=await withPushTimeout(
+    client.auth.getSession(),
+    "Checking your Boopa sign-in took too long. Check your connection and try again."
+  );
   if(error||!data.session?.access_token) throw new Error("Please log in again before testing push notifications.");
-  const response=await fetch(`${BOOPA_CONFIG.supabaseUrl.replace(/\/$/,"")}/functions/v1/push-notification`,{
+  const response=await withPushTimeout(fetch(`${BOOPA_CONFIG.supabaseUrl.replace(/\/$/,"")}/functions/v1/push-notification`,{
     method:"POST",
     headers:{Authorization:`Bearer ${data.session.access_token}`,apikey:BOOPA_CONFIG.supabasePublishableKey,"Content-Type":"application/json"},
     body:JSON.stringify({action:"test"})
-  });
-  const result=await response.json().catch(()=>({}));
+  }),"The test push request took too long. Check your connection and try again.");
+  const result=await withPushTimeout(
+    response.json().catch(()=>({})),
+    "The test push response took too long to read."
+  );
   if(!response.ok) throw new Error(result?.error||"The test notification could not be sent.");
   if(!Number.isInteger(result?.sent)||result.sent<1) throw new Error("No active phone push subscription was found for this account.");
   return result;
@@ -1167,11 +1228,17 @@ function SocialMedia({item}){
   const [source,setSource]=useState("");
   const [error,setError]=useState("");
   useEffect(()=>{
-    if(!item?.media_path)return;
+    if(!item?.media_path&&!item?.media_url)return;
     let active=true;
     let objectUrl="";
     const download=async()=>{
       try{
+        if(!item.media_path&&item.media_url){
+          const legacyUrl=new URL(item.media_url,window.location.origin);
+          if(legacyUrl.protocol!=="https:"&&!(location.protocol==="http:"&&legacyUrl.origin===location.origin))throw new Error("This post's media URL is not secure.");
+          if(active)setSource(legacyUrl.href);
+          return;
+        }
         const {data,error:downloadError}=await requireClient().storage.from(SOCIAL_MEDIA_BUCKET).download(item.media_path);
         if(downloadError)throw downloadError;
         objectUrl=URL.createObjectURL(data);
@@ -1184,8 +1251,8 @@ function SocialMedia({item}){
     },{rootMargin:"160px"});
     if(observer&&container.current)observer.observe(container.current);else download();
     return()=>{active=false;observer?.disconnect();if(objectUrl)URL.revokeObjectURL(objectUrl);};
-  },[item?.media_path]);
-  if(!item?.media_path)return null;
+  },[item?.media_path,item?.media_url]);
+  if(!item?.media_path&&!item?.media_url)return null;
   return <div ref={container} className="social-media-shell">{error?<div className="verification-status error">{error}</div>:!source?<div className="verification-status">Loading media…</div>:item.media_type==="video"
     ?<video className="social-media" src={source} controls playsInline preload="metadata"/>
     :<img className="social-media" src={source} alt="Shared by a Boopa student" loading="lazy"/>}</div>;
@@ -1416,12 +1483,20 @@ function CampusTrending({profile,filter,onHashtag}){
     if(!profile.university?.trim()){setPosts([]);setLoading(false);return;}
     try{
       const campusPattern=profile.university.trim().replace(/[\\%_*]/g,"\\$&");
-      let query=requireClient().from("campus_trending_posts").select("*,author:profiles!campus_trending_posts_author_id_fkey(id,full_name,avatar_url,is_verified,verification_status)").ilike("university",campusPattern).order("created_at",{ascending:false}).limit(75);
+      let query=requireClient().from("campus_trending_posts").select("*").ilike("university",campusPattern).order("created_at",{ascending:false}).limit(75);
       if(filter)query=query.contains("hashtags",[filter]);
       const {data,error:queryError}=await query;
       if(queryError)throw queryError;
       const currentPosts=data||[];
       const ids=currentPosts.map(post=>post.id);
+      const authorIds=Array.from(new Set(currentPosts.map(post=>post.author_id||post.user_id).filter(Boolean)));
+      let authors=[];
+      if(authorIds.length){
+        const {data:authorData,error:authorError}=await requireClient().from(PROFILE_TABLE).select("id,full_name,avatar_url,is_verified,verification_status").in("id",authorIds);
+        if(authorError)throw authorError;
+        authors=authorData||[];
+      }
+      const authorsById=new Map(authors.map(author=>[author.id,author]));
       let reactions=[];
       if(ids.length){
         const result=await requireClient().from("campus_trending_reactions").select("post_id,user_id").in("post_id",ids);
@@ -1430,13 +1505,17 @@ function CampusTrending({profile,filter,onHashtag}){
       }
       const enriched=currentPosts.map(post=>{
         const forPost=reactions.filter(reaction=>reaction.post_id===post.id);
-        return {...post,reaction_count:forPost.length,liked:forPost.some(reaction=>reaction.user_id===profile.id)};
+        const authorId=post.author_id||post.user_id;
+        return {...post,author_id:authorId,body:post.body??post.content??"",author:authorsById.get(authorId)||null,reaction_count:forPost.length,liked:forPost.some(reaction=>reaction.user_id===profile.id)};
       }).sort((a,b)=>b.reaction_count-a.reaction_count||new Date(b.created_at)-new Date(a.created_at));
       setPosts(enriched);
     }catch(err){
       const missingTable=err.code==="PGRST205"&&String(err.message||"").includes("public.campus_trending_posts");
+      const missingSupportTable=err.code==="PGRST205"&&/public\.campus_trending_(reactions|reports)/.test(String(err.message||""));
       setError(missingTable
         ?"PostgREST cannot resolve public.campus_trending_posts (PGRST205). Check for an equivalent table first; if missing, review supabase/migrations/202611280300_repair_social_schema.sql. If the table already exists with the expected schema, run NOTIFY pgrst, 'reload schema' in Supabase SQL Editor."
+        :missingSupportTable
+          ?"Campus Trending's reaction/report tables are missing from the API schema. Review and apply SUPABASE-SQL-EDITOR.sql, then reload the page."
         :err.message||"Unable to load campus posts.");
     }
     finally{setLoading(false);}
@@ -1567,7 +1646,7 @@ function PushSettings({userId}){
     <div>
       <b>Push notifications</b>
       <p>Manage Boopa push alerts on this device. Alerts in Boopa stay available independently.</p>
-      <p role="status" aria-live="polite" className={failed?"verification-status error":"verification-status"}>{busy?(pushState.enabled?"Turning off push notifications…":"Setting up push notifications…"):pushState.message|| (pushState.enabled?"Enabled on this device.":"Off on this device.")}</p>
+      <p role="status" aria-live="polite" className={failed?"verification-status error":"verification-status"}>{busy?(pushState.enabled?"Turning off push notifications…":("Notification" in window&&Notification.permission==="default"?"Waiting for notification permission…":"Setting up push notifications…")):pushState.message|| (pushState.enabled?"Enabled on this device.":"Off on this device.")}</p>
       {isIosSafari()&&<small className="muted ios-push-hint">On iPhone or iPad, add Boopa to your Home Screen, launch it there, and enable notifications here.</small>}
     </div>
     <div className="push-setting-actions">

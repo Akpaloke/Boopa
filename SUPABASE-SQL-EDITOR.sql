@@ -43,6 +43,15 @@ create table if not exists public.messages (
 );
 alter table public.messages enable row level security;
 
+create table if not exists public.active_chat_presence (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  chat_user_id uuid not null references public.profiles(id) on delete cascade,
+  updated_at timestamptz not null default now(),
+  constraint active_chat_presence_not_self check (user_id <> chat_user_id)
+);
+create index if not exists active_chat_presence_chat_user_idx
+  on public.active_chat_presence(chat_user_id);
+
 create table if not exists public.communities (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references public.profiles(id) on delete cascade,
@@ -53,6 +62,24 @@ create table if not exists public.communities (
   is_verified boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+create table if not exists public.community_verification_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  community_id uuid not null references public.communities(id) on delete cascade,
+  owner_id uuid not null references public.profiles(id) on delete cascade,
+  paystack_customer_code text,
+  paystack_subscription_code text unique,
+  paystack_email_token text,
+  plan_code text not null,
+  amount integer not null default 100000,
+  status text not null
+    check (status in ('pending', 'active', 'cancelled', 'failed', 'expired', 'inactive')),
+  next_payment_date timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists community_verification_subscriptions_community_idx
+  on public.community_verification_subscriptions(community_id);
 
 create table if not exists public.posts (
   id uuid primary key default gen_random_uuid(),
@@ -179,8 +206,19 @@ create policy "Boopa guard push subscription ownership"
 revoke all on public.push_subscriptions from public, anon, authenticated;
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
+alter table public.active_chat_presence enable row level security;
 alter table public.communities enable row level security;
+alter table public.posts enable row level security;
+alter table public.community_verification_subscriptions enable row level security;
 alter table public.verification_subscriptions enable row level security;
+
+revoke all on public.active_chat_presence from public, anon, authenticated;
+grant select, insert, update, delete on public.active_chat_presence to authenticated;
+revoke all on public.community_verification_subscriptions from public, anon, authenticated;
+grant select on public.community_verification_subscriptions to authenticated;
+grant select on public.communities, public.posts to anon, authenticated;
+grant insert, update on public.communities to authenticated;
+grant insert, update, delete on public.posts to authenticated;
 
 -- Profile policies.
 drop policy if exists "Profiles are publicly readable" on public.profiles;
@@ -278,6 +316,79 @@ create policy "Receivers accept or decline requests"
   on public.friend_requests for update
   using (auth.uid() = receiver_id)
   with check (auth.uid() = receiver_id);
+
+-- Community and feed policies.
+drop policy if exists "Communities are public" on public.communities;
+create policy "Communities are public"
+  on public.communities for select to anon, authenticated using (true);
+drop policy if exists "Owners create communities" on public.communities;
+create policy "Owners create communities"
+  on public.communities for insert to authenticated
+  with check (auth.uid() = owner_id);
+drop policy if exists "Owners update communities" on public.communities;
+create policy "Owners update communities"
+  on public.communities for update to authenticated
+  using (auth.uid() = owner_id)
+  with check (auth.uid() = owner_id);
+drop policy if exists "Boopa guard community inserts" on public.communities;
+create policy "Boopa guard community inserts"
+  on public.communities as restrictive for insert to authenticated
+  with check (auth.uid() = owner_id);
+drop policy if exists "Boopa guard community updates" on public.communities;
+create policy "Boopa guard community updates"
+  on public.communities as restrictive for update to authenticated
+  using (auth.uid() = owner_id)
+  with check (auth.uid() = owner_id);
+
+drop policy if exists "Posts are public" on public.posts;
+create policy "Posts are public"
+  on public.posts for select to anon, authenticated using (true);
+drop policy if exists "Users create their own posts" on public.posts;
+create policy "Users create their own posts"
+  on public.posts for insert to authenticated
+  with check (auth.uid() = author_id);
+drop policy if exists "Users edit their own posts" on public.posts;
+create policy "Users edit their own posts"
+  on public.posts for update to authenticated
+  using (auth.uid() = author_id)
+  with check (auth.uid() = author_id);
+drop policy if exists "Users delete their own posts" on public.posts;
+create policy "Users delete their own posts"
+  on public.posts for delete to authenticated
+  using (auth.uid() = author_id);
+drop policy if exists "Boopa guard post inserts" on public.posts;
+create policy "Boopa guard post inserts"
+  on public.posts as restrictive for insert to authenticated
+  with check (auth.uid() = author_id);
+drop policy if exists "Boopa guard post updates" on public.posts;
+create policy "Boopa guard post updates"
+  on public.posts as restrictive for update to authenticated
+  using (auth.uid() = author_id)
+  with check (auth.uid() = author_id);
+drop policy if exists "Boopa guard post deletes" on public.posts;
+create policy "Boopa guard post deletes"
+  on public.posts as restrictive for delete to authenticated
+  using (auth.uid() = author_id);
+
+drop policy if exists "Owners read community subscriptions" on public.community_verification_subscriptions;
+create policy "Owners read community subscriptions"
+  on public.community_verification_subscriptions for select to authenticated
+  using (auth.uid() = owner_id);
+drop policy if exists "Boopa guard community subscription reads" on public.community_verification_subscriptions;
+create policy "Boopa guard community subscription reads"
+  on public.community_verification_subscriptions as restrictive for select to authenticated
+  using (auth.uid() = owner_id);
+
+drop policy if exists "Users manage their own chat presence" on public.active_chat_presence;
+create policy "Users manage their own chat presence"
+  on public.active_chat_presence for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+drop policy if exists "Boopa guard chat presence ownership" on public.active_chat_presence;
+create policy "Boopa guard chat presence ownership"
+  on public.active_chat_presence as restrictive for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
 drop policy if exists "Users read their messages" on public.messages;
 create policy "Users read their messages"
@@ -568,6 +679,32 @@ create table if not exists public.campus_trending_posts (
   constraint campus_post_hashtag_limit check (cardinality(hashtags) <= 20)
 );
 
+-- Normalize older campus-post tables without dropping their legacy columns.
+alter table public.campus_trending_posts
+  add column if not exists body text,
+  add column if not exists media_path text,
+  add column if not exists media_type text,
+  add column if not exists media_mime_type text,
+  add column if not exists media_duration_seconds integer,
+  add column if not exists hashtags text[] not null default '{}';
+
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'campus_trending_posts'
+      and column_name = 'content'
+  ) then
+    execute 'update public.campus_trending_posts set body = coalesce(body, content::text, '''') where body is null';
+  else
+    update public.campus_trending_posts set body = '' where body is null;
+  end if;
+  alter table public.campus_trending_posts alter column body set default '';
+  alter table public.campus_trending_posts alter column body set not null;
+end;
+$$;
+
 create table if not exists public.campus_trending_reactions (
   post_id uuid not null references public.campus_trending_posts(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -595,6 +732,11 @@ declare
   owner_column smallint;
   profile_id_column smallint;
   expiration_expression text;
+  expiration_column_exists boolean;
+  legacy_owner_column text;
+  column_names text;
+  column_type text;
+  has_rows boolean;
   pk_exists boolean;
 begin
   select attnum into profile_id_column
@@ -608,17 +750,94 @@ begin
   from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
   select attnum into owner_column
   from pg_attribute where attrelid = target_table and attname = 'author_id' and not attisdropped;
-  if id_column is null or owner_column is null then
-    raise exception 'public.student_statuses is missing id or author_id; inspect and migrate it manually.';
+  if id_column is null then
+    alter table public.student_statuses add column id uuid;
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'student_statuses'
+        and column_name = 'status_id' and data_type = 'uuid'
+    ) then
+      update public.student_statuses set id = status_id where id is null;
+    end if;
+    update public.student_statuses set id = gen_random_uuid() where id is null;
+    alter table public.student_statuses alter column id set default gen_random_uuid();
+    alter table public.student_statuses alter column id set not null;
+    select attnum into id_column
+    from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
+  else
+    select data_type into column_type
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'student_statuses' and column_name = 'id';
+    if column_type <> 'uuid' then
+      raise exception 'public.student_statuses.id exists but is not uuid; inspect before converting it.';
+    end if;
   end if;
+  update public.student_statuses set id = gen_random_uuid() where id is null;
+  alter table public.student_statuses alter column id set default gen_random_uuid();
+  alter table public.student_statuses alter column id set not null;
+
+  if owner_column is null then
+    select column_name into legacy_owner_column
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'student_statuses'
+      and column_name in ('user_id', 'student_id', 'profile_id', 'owner_id')
+      and data_type = 'uuid'
+    order by case column_name
+      when 'user_id' then 1
+      when 'student_id' then 2
+      when 'profile_id' then 3
+      else 4
+    end
+    limit 1;
+
+    alter table public.student_statuses add column author_id uuid;
+    if legacy_owner_column is not null then
+      execute format(
+        'update public.student_statuses set author_id = %I where author_id is null',
+        legacy_owner_column
+      );
+    else
+      select exists (select 1 from public.student_statuses) into has_rows;
+      if has_rows then
+        select string_agg(format('%I (%s)', column_name, data_type), ', ' order by ordinal_position)
+          into column_names
+        from information_schema.columns
+        where table_schema = 'public' and table_name = 'student_statuses';
+        raise exception
+          'public.student_statuses has rows but no UUID owner column to map to author_id. Existing columns: %',
+          column_names;
+      end if;
+    end if;
+    select attnum into owner_column
+    from pg_attribute where attrelid = target_table and attname = 'author_id' and not attisdropped;
+  else
+    select data_type into column_type
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'student_statuses' and column_name = 'author_id';
+    if column_type <> 'uuid' then
+      raise exception 'public.student_statuses.author_id exists but is not uuid; inspect before converting it.';
+    end if;
+  end if;
+
+  select exists (
+    select 1 from public.student_statuses where author_id is null
+  ) into has_rows;
+  if has_rows then
+    raise exception 'public.student_statuses has rows without an identifiable author; assign authors before continuing.';
+  end if;
+  alter table public.student_statuses alter column author_id set not null;
+
   select exists (
     select 1 from pg_constraint
     where conrelid = target_table and contype = 'p' and conkey = array[id_column]
   ) into pk_exists;
-  if exists (select 1 from pg_constraint where conrelid = target_table and contype = 'p') and not pk_exists then
-    raise exception 'public.student_statuses has an incompatible primary key.';
-  elsif not pk_exists then
+  if not pk_exists and not exists (
+    select 1 from pg_constraint where conrelid = target_table and contype = 'p'
+  ) then
     alter table public.student_statuses add constraint student_statuses_pkey primary key (id);
+  elsif not pk_exists then
+    create unique index if not exists student_statuses_id_uidx
+      on public.student_statuses(id);
   end if;
   if not exists (
     select 1 from pg_constraint
@@ -629,12 +848,44 @@ begin
       add constraint student_statuses_author_id_fkey
       foreign key (author_id) references public.profiles(id) on delete cascade;
   end if;
+  select exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'student_statuses'
+      and column_name = 'expires_at'
+  ) into expiration_column_exists;
   select generation_expression into expiration_expression
   from information_schema.columns
   where table_schema = 'public'
     and table_name = 'student_statuses'
     and column_name = 'expires_at'
     and is_generated = 'ALWAYS';
+
+  if expiration_expression is null
+     or expiration_expression not ilike '%created_at%'
+     or not (
+       expiration_expression ilike '%24%'
+       or expiration_expression ilike '%1 day%'
+     ) then
+    if expiration_column_exists then
+      if exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'student_statuses'
+          and column_name = 'expires_at_legacy'
+      ) then
+        raise exception 'Both incompatible expires_at and expires_at_legacy columns exist; review this table manually.';
+      end if;
+      alter table public.student_statuses rename column expires_at to expires_at_legacy;
+    end if;
+    alter table public.student_statuses
+      add column expires_at timestamptz
+      generated always as (created_at + interval '24 hours') stored;
+    select generation_expression into expiration_expression
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'student_statuses'
+      and column_name = 'expires_at'
+      and is_generated = 'ALWAYS';
+  end if;
   if expiration_expression is null
      or expiration_expression not ilike '%created_at%'
      or not (
@@ -649,17 +900,94 @@ begin
   from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
   select attnum into owner_column
   from pg_attribute where attrelid = target_table and attname = 'author_id' and not attisdropped;
-  if id_column is null or owner_column is null then
-    raise exception 'public.campus_trending_posts is missing id or author_id; inspect and migrate it manually.';
+  if id_column is null then
+    alter table public.campus_trending_posts add column id uuid;
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'campus_trending_posts'
+        and column_name = 'post_id' and data_type = 'uuid'
+    ) then
+      update public.campus_trending_posts set id = post_id where id is null;
+    end if;
+    update public.campus_trending_posts set id = gen_random_uuid() where id is null;
+    alter table public.campus_trending_posts alter column id set default gen_random_uuid();
+    alter table public.campus_trending_posts alter column id set not null;
+    select attnum into id_column
+    from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
+  else
+    select data_type into column_type
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'campus_trending_posts' and column_name = 'id';
+    if column_type <> 'uuid' then
+      raise exception 'public.campus_trending_posts.id exists but is not uuid; inspect before converting it.';
+    end if;
   end if;
+  update public.campus_trending_posts set id = gen_random_uuid() where id is null;
+  alter table public.campus_trending_posts alter column id set default gen_random_uuid();
+  alter table public.campus_trending_posts alter column id set not null;
+
+  if owner_column is null then
+    select column_name into legacy_owner_column
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'campus_trending_posts'
+      and column_name in ('user_id', 'student_id', 'profile_id', 'owner_id')
+      and data_type = 'uuid'
+    order by case column_name
+      when 'user_id' then 1
+      when 'student_id' then 2
+      when 'profile_id' then 3
+      else 4
+    end
+    limit 1;
+
+    alter table public.campus_trending_posts add column author_id uuid;
+    if legacy_owner_column is not null then
+      execute format(
+        'update public.campus_trending_posts set author_id = %I where author_id is null',
+        legacy_owner_column
+      );
+    else
+      select exists (select 1 from public.campus_trending_posts) into has_rows;
+      if has_rows then
+        select string_agg(format('%I (%s)', column_name, data_type), ', ' order by ordinal_position)
+          into column_names
+        from information_schema.columns
+        where table_schema = 'public' and table_name = 'campus_trending_posts';
+        raise exception
+          'public.campus_trending_posts has rows but no UUID owner column to map to author_id. Existing columns: %',
+          column_names;
+      end if;
+    end if;
+    select attnum into owner_column
+    from pg_attribute where attrelid = target_table and attname = 'author_id' and not attisdropped;
+  else
+    select data_type into column_type
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'campus_trending_posts' and column_name = 'author_id';
+    if column_type <> 'uuid' then
+      raise exception 'public.campus_trending_posts.author_id exists but is not uuid; inspect before converting it.';
+    end if;
+  end if;
+
+  select exists (
+    select 1 from public.campus_trending_posts where author_id is null
+  ) into has_rows;
+  if has_rows then
+    raise exception 'public.campus_trending_posts has rows without an identifiable author; assign authors before continuing.';
+  end if;
+  alter table public.campus_trending_posts alter column author_id set not null;
+
   select exists (
     select 1 from pg_constraint
     where conrelid = target_table and contype = 'p' and conkey = array[id_column]
   ) into pk_exists;
-  if exists (select 1 from pg_constraint where conrelid = target_table and contype = 'p') and not pk_exists then
-    raise exception 'public.campus_trending_posts has an incompatible primary key.';
-  elsif not pk_exists then
+  if not pk_exists and not exists (
+    select 1 from pg_constraint where conrelid = target_table and contype = 'p'
+  ) then
     alter table public.campus_trending_posts add constraint campus_trending_posts_pkey primary key (id);
+  elsif not pk_exists then
+    create unique index if not exists campus_trending_posts_id_uidx
+      on public.campus_trending_posts(id);
   end if;
   if not exists (
     select 1 from pg_constraint
@@ -813,6 +1141,8 @@ end;
 $$;
 
 create index if not exists student_statuses_active_idx
+  on public.student_statuses (expires_at desc, created_at desc);
+create index if not exists student_statuses_active_24h_idx
   on public.student_statuses (expires_at desc, created_at desc);
 create index if not exists student_statuses_hashtags_idx
   on public.student_statuses using gin (hashtags);
