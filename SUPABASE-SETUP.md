@@ -27,11 +27,19 @@ Boopa, where they can choose and confirm a new password.
 
 ## Web Push notifications
 
-Boopa now uses native browser Web Push with VAPID instead of OneSignal.
-The app registers its own service worker, subscribes through the browser Push API,
-and stores each device subscription in `public.push_subscriptions`.
-The subscription controls are in the Alerts page; in-app Alerts continue to
-work independently of device push.
+Boopa's Alerts page uses native browser Web Push with VAPID. It registers
+`/service-worker.js`, subscribes through the browser Push API, and stores each
+device subscription in `public.push_subscriptions`. The OneSignal Web SDK is
+also initialized separately in `index.html`; it does not replace or control
+Boopa's Alerts-page subscription flow.
+
+The OneSignal worker is hosted at
+`/push/onesignal/OneSignalSDKWorker.js` with scope `/push/onesignal/` so it does
+not replace Boopa's root `/service-worker.js`. Configure the matching production
+site origin and permission prompts in the OneSignal dashboard. SDK initialization
+alone does not grant browser permission or send notifications. OneSignal
+subscriptions and sends are separate from the Supabase/VAPID flow; do not
+configure both providers to send the same notification event.
 
 ### Browser-side registration
 
@@ -98,9 +106,9 @@ an installed web app. Background/closed-app delivery depends on platform,
 network, and device settings and must be verified on each target device.
 
 The VAPID sender fetches every active subscription for the receiving user and
-sends the encrypted push. Keep only one push sender for `public.notifications`;
-disable any previous OneSignal or legacy sender webhooks to avoid duplicate
-phone alerts.
+sends the encrypted push. Keep only one sender connected to a given notification
+event; disable any duplicate OneSignal or legacy sender webhooks to avoid
+duplicate phone alerts.
 
 Message inserts and friend-request inserts already create rows in
 `public.notifications` through database triggers. The push webhook listens to
