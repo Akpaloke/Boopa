@@ -628,7 +628,7 @@ create table if not exists public.student_statuses (
   media_duration_seconds integer,
   hashtags text[] not null default '{}',
   created_at timestamptz not null default now(),
-  expires_at timestamptz generated always as (created_at + interval '24 hours') stored,
+  expires_at timestamptz not null,
   constraint student_status_has_content check (char_length(btrim(body)) > 0 or media_path is not null),
   constraint student_status_media_metadata check (
     (media_path is null and media_type is null and media_mime_type is null and media_duration_seconds is null)
@@ -758,8 +758,6 @@ declare
   id_column smallint;
   owner_column smallint;
   profile_id_column smallint;
-  expiration_expression text;
-  expiration_column_exists boolean;
   legacy_owner_column text;
   column_names text;
   column_type text;
@@ -875,52 +873,23 @@ begin
       add constraint student_statuses_author_id_fkey
       foreign key (author_id) references public.profiles(id) on delete cascade;
   end if;
-  select exists (
+  if not exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'student_statuses'
       and column_name = 'expires_at'
-  ) into expiration_column_exists;
-  select generation_expression into expiration_expression
-  from information_schema.columns
-  where table_schema = 'public'
-    and table_name = 'student_statuses'
-    and column_name = 'expires_at'
-    and is_generated = 'ALWAYS';
-
-  if expiration_expression is null
-     or expiration_expression not ilike '%created_at%'
-     or not (
-       expiration_expression ilike '%24%'
-       or expiration_expression ilike '%1 day%'
-     ) then
-    if expiration_column_exists then
-      if exists (
-        select 1 from information_schema.columns
-        where table_schema = 'public' and table_name = 'student_statuses'
-          and column_name = 'expires_at_legacy'
-      ) then
-        raise exception 'Both incompatible expires_at and expires_at_legacy columns exist; review this table manually.';
-      end if;
-      alter table public.student_statuses rename column expires_at to expires_at_legacy;
-    end if;
-    alter table public.student_statuses
-      add column expires_at timestamptz
-      generated always as (created_at + interval '24 hours') stored;
-    select generation_expression into expiration_expression
-    from information_schema.columns
-    where table_schema = 'public'
-      and table_name = 'student_statuses'
-      and column_name = 'expires_at'
-      and is_generated = 'ALWAYS';
+  ) then
+    alter table public.student_statuses add column expires_at timestamptz;
+  elsif exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'student_statuses'
+      and column_name = 'expires_at' and is_generated = 'ALWAYS'
+  ) then
+    alter table public.student_statuses alter column expires_at drop expression;
   end if;
-  if expiration_expression is null
-     or expiration_expression not ilike '%created_at%'
-     or not (
-       expiration_expression ilike '%24%'
-       or expiration_expression ilike '%1 day%'
-     ) then
-    raise exception 'public.student_statuses.expires_at must be generated from created_at plus 24 hours; inspect its current definition.';
-  end if;
+  update public.student_statuses
+    set expires_at = created_at + interval '24 hours'
+    where expires_at is null;
+  alter table public.student_statuses alter column expires_at set not null;
 
   target_table := 'public.campus_trending_posts'::regclass;
   select attnum into id_column
@@ -1206,6 +1175,23 @@ drop trigger if exists campus_trending_posts_set_created_at on public.campus_tre
 create trigger campus_trending_posts_set_created_at
 before insert on public.campus_trending_posts
 for each row execute function public.set_social_content_created_at();
+
+create or replace function public.set_student_status_expiration()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $$
+begin
+  new.expires_at := new.created_at + interval '24 hours';
+  return new;
+end;
+$$;
+revoke all on function public.set_student_status_expiration() from public, anon, authenticated;
+
+drop trigger if exists student_statuses_set_expiration on public.student_statuses;
+create trigger student_statuses_set_expiration
+before insert or update on public.student_statuses
+for each row execute function public.set_student_status_expiration();
 
 alter table public.student_statuses enable row level security;
 alter table public.campus_trending_posts enable row level security;

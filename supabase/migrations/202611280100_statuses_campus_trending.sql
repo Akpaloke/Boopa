@@ -13,7 +13,7 @@ create table if not exists public.student_statuses (
   media_duration_seconds integer,
   hashtags text[] not null default '{}',
   created_at timestamptz not null default now(),
-  expires_at timestamptz generated always as (created_at + interval '24 hours') stored,
+  expires_at timestamptz not null,
   constraint student_status_has_content check (char_length(btrim(body)) > 0 or media_path is not null),
   constraint student_status_media_metadata check (
     (media_path is null and media_type is null and media_mime_type is null and media_duration_seconds is null)
@@ -32,6 +32,23 @@ create table if not exists public.student_statuses (
   ),
   constraint student_status_hashtag_limit check (cardinality(hashtags) <= 20)
 );
+
+create or replace function public.set_student_status_expiration()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $$
+begin
+  new.expires_at := new.created_at + interval '24 hours';
+  return new;
+end;
+$$;
+revoke all on function public.set_student_status_expiration() from public, anon, authenticated;
+
+drop trigger if exists student_statuses_set_expiration on public.student_statuses;
+create trigger student_statuses_set_expiration
+before insert or update on public.student_statuses
+for each row execute function public.set_student_status_expiration();
 
 create table if not exists public.campus_trending_posts (
   id uuid primary key default gen_random_uuid(),

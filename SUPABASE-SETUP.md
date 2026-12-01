@@ -306,9 +306,10 @@ rows, sets owner/campus/expiry RLS, validates any existing media bucket
 without overwriting its settings, and ends with a PostgREST reload
 notification. For existing social tables it preserves old columns, fills a
 missing UUID `id`, and maps known UUID owner columns (`user_id`, `student_id`,
-`profile_id`, or `owner_id`) to `author_id`. An incompatible existing status
-expiry value is retained as `expires_at_legacy` before creating the generated
-24-hour `expires_at`. It stops if existing rows have no safe owner mapping or
+`profile_id`, or `owner_id`) to `author_id`. Existing `expires_at` values are
+preserved; generated versions are converted to ordinary columns, missing
+expiries are backfilled, and a database trigger sets future expiry values to
+24 hours after `created_at`. It stops if existing rows have no safe owner mapping or
 a required column has an incompatible type. Do not also run the separate
 repair migration for the same setup.
 
@@ -341,7 +342,9 @@ must not exceed 25 MiB and 60 seconds respectively unless the migration's
 bucket and database constraints are deliberately changed as well. Media
 downloads use authenticated Storage requests, so keep the bucket private.
 
-Status expiration is enforced by the database: `expires_at` is generated from
-`created_at` plus 24 hours, and RLS only exposes active statuses and their
-media. Expired records and unreferenced media are retained for now; no
+Status expiration is enforced by the database: a trigger maintains the ordinary
+`expires_at` column at 24 hours after `created_at`, and RLS only exposes active
+statuses and their media. A trigger is used because PostgreSQL does not permit
+the `timestamptz` interval expression as an immutable stored-generated
+expression. Expired records and unreferenced media are retained for now; no
 scheduled cleanup or deployment is included.

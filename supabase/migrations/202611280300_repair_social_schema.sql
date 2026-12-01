@@ -66,7 +66,7 @@ create table if not exists public.student_statuses (
   media_duration_seconds integer,
   hashtags text[] not null default '{}',
   created_at timestamptz not null default now(),
-  expires_at timestamptz generated always as (created_at + interval '24 hours') stored,
+  expires_at timestamptz not null,
   constraint student_status_has_content check (char_length(btrim(body)) > 0 or media_path is not null),
   constraint student_status_media_metadata check (
     (media_path is null and media_type is null and media_mime_type is null and media_duration_seconds is null)
@@ -247,10 +247,20 @@ begin
   if not exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = 'student_statuses'
+      and column_name = 'expires_at'
+  ) then
+    alter table public.student_statuses add column expires_at timestamptz;
+  elsif exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'student_statuses'
       and column_name = 'expires_at' and is_generated = 'ALWAYS'
   ) then
-    raise exception 'public.student_statuses.expires_at must be a generated column; inspect it before repair.';
+    alter table public.student_statuses alter column expires_at drop expression;
   end if;
+  update public.student_statuses
+    set expires_at = created_at + interval '24 hours'
+    where expires_at is null;
+  alter table public.student_statuses alter column expires_at set not null;
 
   target_table := 'public.campus_trending_posts'::regclass;
   select attnum into id_column from pg_attribute where attrelid = target_table and attname = 'id' and not attisdropped;
@@ -350,6 +360,23 @@ begin
   end if;
 end;
 $$;
+
+create or replace function public.set_student_status_expiration()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $$
+begin
+  new.expires_at := new.created_at + interval '24 hours';
+  return new;
+end;
+$$;
+revoke all on function public.set_student_status_expiration() from public, anon, authenticated;
+
+drop trigger if exists student_statuses_set_expiration on public.student_statuses;
+create trigger student_statuses_set_expiration
+before insert or update on public.student_statuses
+for each row execute function public.set_student_status_expiration();
 
 create index if not exists student_statuses_active_idx
   on public.student_statuses (expires_at desc, created_at desc);
