@@ -1258,6 +1258,19 @@ function SocialMedia({item}){
     :<img className="social-media" src={source} alt="Shared by a Boopa student" loading="lazy"/>}</div>;
 }
 
+const socialAuthorId=item=>item.author_id||item.user_id;
+const loadSocialAuthors=async items=>{
+  const authorIds=Array.from(new Set(items.map(socialAuthorId).filter(Boolean)));
+  if(!authorIds.length)return new Map();
+  const {data,error}=await requireClient().from(PROFILE_TABLE).select("id,full_name,avatar_url,is_verified,verification_status").in("id",authorIds);
+  if(error)throw error;
+  return new Map((data||[]).map(author=>[author.id,author]));
+};
+const normalizeSocialContent=(item,authorsById)=>{
+  const authorId=socialAuthorId(item);
+  return {...item,author_id:authorId,body:item.body??item.content??"",author:authorsById.get(authorId)||null};
+};
+
 function SocialComposer({kind,profile,onCreated,onBusyChange}){
   const isStatus=kind==="status";
   const table=isStatus?"student_statuses":"campus_trending_posts";
@@ -1354,11 +1367,13 @@ function Statuses({profile,filter,onHashtag,showComposer=false}){
   const load=async()=>{
     setError("");
     try{
-      let query=requireClient().from("student_statuses").select("*,author:profiles!student_statuses_author_id_fkey(id,full_name,avatar_url,is_verified,verification_status)").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(100);
+      let query=requireClient().from("student_statuses").select("*").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(100);
       if(filter)query=query.contains("hashtags",[filter]);
       const {data,error:queryError}=await query;
       if(queryError)throw queryError;
-      setItems(data||[]);
+      const currentItems=data||[];
+      const authorsById=await loadSocialAuthors(currentItems);
+      setItems(currentItems.map(item=>normalizeSocialContent(item,authorsById)));
     }catch(err){setError(err.message||"Unable to load statuses.");}
     finally{setLoading(false);}
   };
@@ -1418,9 +1433,13 @@ function ProfileStatuses({profile,isOwner,onHashtag,size=88}){
     const requestedProfileId=profile.id;
     setError("");
     try{
-      const {data,error:queryError}=await requireClient().from("student_statuses").select("*").eq("author_id",requestedProfileId).gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(100);
-      if(queryError)throw queryError;
-      if(currentProfileId.current===requestedProfileId)setItems(data||[]);
+      const client=requireClient();
+      let result=await client.from("student_statuses").select("*").eq("author_id",requestedProfileId).gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(100);
+      if(result.error?.code==="42703"&&String(result.error.message||"").includes("author_id")){
+        result=await client.from("student_statuses").select("*").eq("user_id",requestedProfileId).gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(100);
+      }
+      if(result.error)throw result.error;
+      if(currentProfileId.current===requestedProfileId)setItems((result.data||[]).map(item=>normalizeSocialContent(item,new Map([[requestedProfileId,profile]]))));
     }catch(err){if(currentProfileId.current===requestedProfileId)setError(err.message||"Unable to load this student's status.");}
     finally{if(currentProfileId.current===requestedProfileId)setLoading(false);}
   };
@@ -1489,14 +1508,7 @@ function CampusTrending({profile,filter,onHashtag}){
       if(queryError)throw queryError;
       const currentPosts=data||[];
       const ids=currentPosts.map(post=>post.id);
-      const authorIds=Array.from(new Set(currentPosts.map(post=>post.author_id||post.user_id).filter(Boolean)));
-      let authors=[];
-      if(authorIds.length){
-        const {data:authorData,error:authorError}=await requireClient().from(PROFILE_TABLE).select("id,full_name,avatar_url,is_verified,verification_status").in("id",authorIds);
-        if(authorError)throw authorError;
-        authors=authorData||[];
-      }
-      const authorsById=new Map(authors.map(author=>[author.id,author]));
+      const authorsById=await loadSocialAuthors(currentPosts);
       let reactions=[];
       if(ids.length){
         const result=await requireClient().from("campus_trending_reactions").select("post_id,user_id").in("post_id",ids);
@@ -1505,8 +1517,7 @@ function CampusTrending({profile,filter,onHashtag}){
       }
       const enriched=currentPosts.map(post=>{
         const forPost=reactions.filter(reaction=>reaction.post_id===post.id);
-        const authorId=post.author_id||post.user_id;
-        return {...post,author_id:authorId,body:post.body??post.content??"",author:authorsById.get(authorId)||null,reaction_count:forPost.length,liked:forPost.some(reaction=>reaction.user_id===profile.id)};
+        return {...normalizeSocialContent(post,authorsById),reaction_count:forPost.length,liked:forPost.some(reaction=>reaction.user_id===profile.id)};
       }).sort((a,b)=>b.reaction_count-a.reaction_count||new Date(b.created_at)-new Date(a.created_at));
       setPosts(enriched);
     }catch(err){

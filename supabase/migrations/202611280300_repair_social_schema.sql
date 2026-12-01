@@ -86,6 +86,31 @@ create table if not exists public.student_statuses (
   constraint student_status_hashtag_limit check (cardinality(hashtags) <= 20)
 );
 
+alter table public.student_statuses
+  add column if not exists body text,
+  add column if not exists media_path text,
+  add column if not exists media_type text,
+  add column if not exists media_mime_type text,
+  add column if not exists media_duration_seconds integer,
+  add column if not exists hashtags text[] not null default '{}';
+
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'student_statuses'
+      and column_name = 'content'
+  ) then
+    execute 'update public.student_statuses set body = coalesce(body, content::text, '''') where body is null';
+  else
+    update public.student_statuses set body = '' where body is null;
+  end if;
+  alter table public.student_statuses alter column body set default '';
+  alter table public.student_statuses alter column body set not null;
+end;
+$$;
+
 create table if not exists public.campus_trending_posts (
   id uuid primary key default gen_random_uuid(),
   author_id uuid not null references public.profiles(id) on delete cascade,

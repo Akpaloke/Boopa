@@ -207,13 +207,14 @@ preflight; that migration adds the intended relationship only when the
 compatible relationship is missing. Do not add a second, redundant foreign
 key.
 
-The configured project's read-only PostgREST probes currently show the older
-Campus shape (`user_id`, `content`, and `media_url`), not the frontend's
-canonical `author_id`, `body`, and `media_path`; the API also does not resolve
+The configured project's read-only PostgREST probes currently show both
+`campus_trending_posts` and `student_statuses` with the older
+(`user_id`, `content`, `media_url`) shape, not the frontend's canonical
+(`author_id`, `body`, `media_path`) fields; the API also does not resolve
 `campus_trending_reactions` or `campus_trending_reports`. No post contents or
 user IDs were fetched during these checks. Review the preflight output, then
 apply the updated `SUPABASE-SQL-EDITOR.sql` if those results still match. It
-preserves the legacy columns and data, maps a UUID `user_id` to `author_id`,
+preserves the legacy columns and data, maps UUID owner IDs to `author_id`,
 copies `content` into `body`, adds nullable canonical media fields, creates
 the missing support tables, and reloads PostgREST's schema cache. Legacy
 `media_url` values remain in place and are displayed directly by the frontend.
